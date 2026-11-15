@@ -120,8 +120,8 @@ model Ad {
   brand           Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
   productId       String?
   product         Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
-  orgId           String
-  org             Organization @relation("OrgAds", fields: [orgId], references: [id], onDelete: Cascade)
+  orgId           String?
+  org             Organization? @relation("OrgAds", fields: [orgId], references: [id], onDelete: SetNull)
   createdAt       DateTime  @default(now())
 
   // Relations
@@ -156,13 +156,15 @@ model Tag {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  email        String       @unique
-  passwordHash String
-  role         UserRole     @default(USER)
-  orgId        String?
-  org          Organization? @relation(fields: [orgId], references: [id], onDelete: SetNull)
-  createdAt    DateTime     @default(now())
+  id                 String        @id @default(cuid())
+  email              String        @unique
+  passwordHash       String
+  role               UserRole      @default(USER)
+  orgId              String?
+  org                Organization? @relation(fields: [orgId], references: [id], onDelete: SetNull)
+  suspendedAt        DateTime?
+  mustChangePassword Boolean       @default(false)
+  createdAt          DateTime      @default(now())
 
   // Relations
   bookmarks Bookmark[]
@@ -178,4 +180,16 @@ model Bookmark {
 
   @@unique([userId, adId])
   @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String?
+  detail     Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
 }

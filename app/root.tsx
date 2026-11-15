@@ -8,7 +8,7 @@ import {
   useRouteError,
 } from "@remix-run/react";
 import type { LinksFunction, LoaderFunctionArgs } from "@remix-run/node";
-import { json } from "@remix-run/node";
+import { json, redirect } from "@remix-run/node";
 import stylesHref from "./styles.css?url";
 import { Layout } from "./components/Layout";
 import { getUser } from "./session.server";
@@ -29,6 +29,14 @@ export const links: LinksFunction = () => [
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const user = await getUser(request);
+
+  if (user?.mustChangePassword) {
+    const url = new URL(request.url);
+    if (url.pathname !== "/account/password" && url.pathname !== "/logout") {
+      throw redirect("/account/password");
+    }
+  }
+
   return json({
     user: user
       ? {

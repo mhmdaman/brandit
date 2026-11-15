@@ -51,6 +51,22 @@ Built strictly with **Remix (Vite)**, **TypeScript**, **Prisma ORM**, **PostgreS
    - [Test 8: Optimistic Bookmark Button & Auth Redirect](#test-8-optimistic-bookmark-button--auth-redirect)
    - [Test 9: Saved Campaigns Page (/me/bookmarks) & N+1 Prevention](#test-9-saved-campaigns-page-mebookmarks--n1-prevention)
    - [Test 10: Multi-Platform Embeds, Facades & Fallback Link Cards](#test-10-multi-platform-embeds-facades--fallback-link-cards)
+6. [Admin v2 Architecture & Tools](#admin-v2-architecture--tools)
+   - [Role Hierarchy (USER, EDITOR, ADMIN)](#role-hierarchy-user-editor-admin)
+   - [Uncredited Campaigns (Nullable Ad.orgId)](#uncredited-campaigns-nullable-adorgid)
+   - [Account Suspension Mechanics](#account-suspension-mechanics)
+   - [Temporary Passwords & Forced Reset](#temporary-passwords--forced-reset)
+   - [Atomic Audit Logging](#atomic-audit-logging)
+   - [Bulk Operations & Zero-JS Forms](#bulk-operations--zero-js-forms)
+7. [Admin v2 Manual Verification Checklist](#admin-v2-manual-verification-checklist)
+   - [Test 1: Admin With No Organization Bypasses Onboarding](#test-1-admin-with-no-organization-bypasses-onboarding)
+   - [Test 2: Admin Adds Ad With New Agency & With "No Agency"](#test-2-admin-adds-ad-with-new-agency--with-no-agency)
+   - [Test 3: Suspended User Immediate Session Invalidation & Login Block](#test-3-suspended-user-immediate-session-invalidation--login-block)
+   - [Test 4: Temporary Password Forced Password Change Gate](#test-4-temporary-password-forced-password-change-gate)
+   - [Test 5: Self-Demotion, Self-Suspension & Last Admin Guards](#test-5-self-demotion-self-suspension--last-admin-guards)
+   - [Test 6: Bulk Approval Transaction](#test-6-bulk-approval-transaction)
+   - [Test 7: Comprehensive Audit Trail Verification](#test-7-comprehensive-audit-trail-verification)
+   - [Test 8: Role-Based Authorization Enforcement (EDITOR vs ADMIN)](#test-8-role-based-authorization-enforcement-editor-vs-admin)
 
 ---
 
@@ -451,3 +467,103 @@ Follow these steps to manually verify all Phase 3 features:
    - **Facebook**: Verify Facebook plugin iframe loading with encoded URL.
 2. Under every embed, verify the facade notice: `"Loads content from [Platform]."` and the attribution link: `"Open on [Platform] ↗"`.
 3. For ads with invalid or expired external IDs, verify the embed gracefully falls back to the clean external link card.
+
+---
+
+## Admin v2 Architecture & Tools
+
+### Role Hierarchy (USER, EDITOR, ADMIN)
+- **`USER`**: Standard registered creator, agency, or brand account. Can create an organization, submit campaigns, view and manage their own submissions via `/dashboard`, and bookmark campaigns.
+- **`EDITOR`**: Content moderator. Can access `/admin`, `/admin/review` (bulk/single review), `/admin/ads` (bulk/single feature/unfeature/delete), `/admin/ads/new` (direct campaign creation with status and agency assignment), `/admin/reports` (dismiss reports or take down campaigns), and `/admin/audit` (view full audit history). Cannot manage users (`/admin/users`) or edit/delete organizations (`/admin/orgs`).
+- **`ADMIN`**: Full platform superuser. In addition to all editor capabilities, admins have exclusive access to:
+  - User management (`/admin/users`): search, promote/demote roles, suspend/unsuspend, set temporary passwords, reject all pending submissions from a user's organization.
+  - Organization management (`/admin/orgs`): search, edit metadata, change slug with uniqueness checks, toggle verification, and safely delete organizations with mandatory ad reassignment.
+  - Brand consolidation (`/admin/brands`): merge duplicate brand records and re-parent all products and campaigns in a single transaction.
+
+### Uncredited Campaigns (Nullable Ad.orgId)
+- Administrators and Editors are not required to belong to an organization and automatically bypass `/onboarding`.
+- `Ad.orgId` is nullable (`String?` in Prisma with `onDelete: SetNull`).
+- When submitting campaigns through `/admin/ads/new`, admins can choose "No agency / not credited", select an existing organization, or type in a new agency name (which auto-provisions an `AGENCY` organization with a unique slug without attaching a user).
+- Campaigns with `orgId: null` render `"Agency: not credited"` on the ad page and are excluded from agency profile listings while remaining fully discoverable in search.
+
+### Account Suspension Mechanics
+- Suspension sets `User.suspendedAt = new Date()`.
+- Session checks in `getUser()` ([`app/session.server.ts`](file:///Users/muhammedaman/Desktop/brandit/app/session.server.ts)) inspect `suspendedAt`. If present, `getUser()` immediately returns `null`, invalidating all active cookie sessions in real time without waiting for cookie expiration.
+- Attempting to log into a suspended account returns HTTP 403 with a generic `"Account unavailable"` notice.
+- Self-protection guard: Administrators cannot suspend, demote, or delete their own accounts.
+- Last-admin guard: The system blocks demoting or suspending the platform's last active administrator.
+
+### Temporary Passwords & Forced Reset
+- Admins can issue a temporary password for any user on `/admin/users` (min 8 characters).
+- The password is hashed using native `crypto.scrypt` and updates `User.passwordHash` alongside setting `User.mustChangePassword = true`.
+- When `mustChangePassword` is true, the user is immediately redirected to `/account/password` upon login and blocked from accessing all other authenticated pages until a new password is set. On this forced change route, the current temporary password is not required.
+
+### Atomic Audit Logging
+- Every administrative action is logged to the `AuditLog` table within the same Prisma transaction as the underlying mutation:
+  - Actions logged: `AD_APPROVE`, `AD_REJECT`, `AD_FEATURE`, `AD_UNFEATURE`, `AD_DELETE`, `BULK_APPROVE`, `BULK_REJECT`, `BULK_FEATURE`, `BULK_UNFEATURE`, `AD_CREATE_ADMIN`, `BRAND_MERGE`, `USER_ROLE_CHANGE`, `USER_SUSPEND`, `USER_UNSUSPEND`, `USER_TEMP_PASSWORD`, `USER_PASSWORD_CHANGE`, `ORG_UPDATE`, `ORG_DELETE`, `ORG_VERIFY`, `REPORT_DISMISS`, `AD_TAKEDOWN`.
+  - Accessible via `/admin/audit` with filtering by action, actor search, and pagination.
+
+### Bulk Operations & Zero-JS Forms
+- `/admin/review` and `/admin/ads` support bulk actions (Approve, Reject with optional shared reason, Feature, Unfeature) for up to 50 campaigns per request.
+- Engineered with pure HTML `<form method="post">` and native checkbox arrays, functioning with 100% reliability whether JavaScript is enabled or disabled.
+
+---
+
+## Admin v2 Manual Verification Checklist
+
+Follow this 8-point manual test checklist to verify all Admin v2 capabilities:
+
+### Test 1: Admin With No Organization Bypasses Onboarding
+1. Create or log into an account with role `ADMIN` or `EDITOR` that has no linked organization (`orgId: null`).
+2. Verify you are NOT redirected to `/onboarding`.
+3. Navigate to `/admin`: verify the dashboard renders with platform metrics (Pending Review, Open Reports, Approved Campaigns, Users, Organizations, Brands) and quick links.
+
+### Test 2: Admin Adds Ad With New Agency & With "No Agency"
+1. Navigate to `/admin/ads/new`.
+2. **First Ad**:
+   - Title: `"Test Uncredited Ad"`, URL: a valid YouTube video.
+   - Organization: Select **"No agency / not credited"**.
+   - Status: `APPROVED`.
+   - Submit: verify redirect to `/ads/{id}` and confirm `"Agency: not credited"` is displayed.
+3. **Second Ad**:
+   - Title: `"Test Agency Ad"`, URL: a valid YouTube video.
+   - Organization: Select **"Create a new agency"** and enter `"Phantom Studios"`.
+   - Status: `APPROVED`.
+   - Submit: verify that an agency named `"Phantom Studios"` was created and credited on the ad page.
+
+### Test 3: Suspended User Immediate Session Invalidation & Login Block
+1. In another browser / incognito window, log in as a normal user (`USER`).
+2. In your admin window, go to `/admin/users`, locate the user, and click **Suspend**.
+3. In the user's window, refresh any page: verify the user is treated as logged out immediately.
+4. Attempt to log in again with the user's credentials: verify login is blocked with the error message: `"Account unavailable"`.
+
+### Test 4: Temporary Password Forced Password Change Gate
+1. On `/admin/users`, click **Set Temp Password** for a non-admin account.
+2. Enter a temporary password (e.g. `TempPass123!`) and submit.
+3. In an incognito window, log in with that email and temporary password.
+4. Verify you are immediately redirected to `/account/password` with the prompt: `"Your account requires a password change before continuing."`
+5. Attempt to navigate to `/dashboard`, `/search`, or `/`: verify you are redirected back to `/account/password`.
+6. Enter a new password and submit: verify you are redirected to `/dashboard` with full access restored.
+
+### Test 5: Self-Demotion, Self-Suspension & Last Admin Guards
+1. On `/admin/users`, locate your own logged-in admin account.
+2. Verify the **Suspend** and **Role Change** controls are disabled/hidden for your account with a `"(You)"` badge.
+3. If there is only one `ADMIN` account in the system, attempt to change its role to `USER`: verify the server rejects the request with `"Cannot remove or suspend the last administrator."`
+
+### Test 6: Bulk Approval Transaction
+1. Navigate to `/admin/review`.
+2. Check the checkboxes for 5 pending submissions (or click **Select all on page**).
+3. In the bulk action bar, click **Bulk Approve Selected**.
+4. Verify all 5 ads are approved in a single transaction and immediately appear publicly on `/` and `/search`.
+
+### Test 7: Comprehensive Audit Trail Verification
+1. Navigate to `/admin/audit`.
+2. Verify every action performed above (`AD_CREATE_ADMIN`, `USER_SUSPEND`, `USER_TEMP_PASSWORD`, `USER_PASSWORD_CHANGE`, `BULK_APPROVE`) appears in reverse chronological order with timestamp, actor email, action badge, target ID, and expandable JSON details.
+3. Test the filters: filter by action (e.g. `BULK_APPROVE`) and verify only matching audit records are returned.
+
+### Test 8: Role-Based Authorization Enforcement (EDITOR vs ADMIN)
+1. Log in as an account with role `EDITOR`.
+2. Verify the Editor can navigate to `/admin`, `/admin/review`, `/admin/ads`, and `/admin/reports`.
+3. In the admin navigation bar, verify links to **Users** (`/admin/users`) and **Organizations** (`/admin/orgs`) are hidden.
+4. Manually type `http://localhost:5173/admin/users` into the address bar: verify an HTTP 403 Forbidden response is returned.
+5. Manually type `http://localhost:5173/admin/orgs` into the address bar: verify an HTTP 403 Forbidden response is returned.

@@ -100,10 +100,22 @@ export async function action({ request }: ActionFunctionArgs) {
     );
   }
 
+  // Suspended users cannot log in
+  if (user.suspendedAt) {
+    return json<ActionData>(
+      {
+        formError: "Account unavailable",
+        fields: { email },
+      },
+      { status: 403 }
+    );
+  }
+
   // Clear failed attempt counter on successful login
   clearLoginRateLimit(clientIp, email);
 
-  return createUserSession(user.id, redirectTo);
+  const targetRedirect = user.mustChangePassword ? "/account/password" : redirectTo;
+  return createUserSession(user.id, targetRedirect);
 }
 
 export default function LoginRoute() {

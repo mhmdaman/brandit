@@ -19,6 +19,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
   if (user.orgId) {
     return redirect("/dashboard");
   }
+  if (user.role === "ADMIN" || user.role === "EDITOR") {
+    return redirect("/admin");
+  }
   return json({});
 }
 

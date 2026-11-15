@@ -1,8 +1,10 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
-import { Form, Link, NavLink, useLoaderData, useNavigation } from "@remix-run/react";
+import { Form, Link, useLoaderData, useNavigation } from "@remix-run/react";
 import { prisma } from "~/db.server";
 import { requireAdmin } from "~/session.server";
+import { AdminNav } from "~/components/AdminNav";
+import { logAudit } from "~/utils/audit.server";
 
 export const meta: MetaFunction = () => {
   return [
@@ -34,7 +36,7 @@ export async function action({ request }: ActionFunctionArgs) {
     return json({ error: "Method not allowed" }, { status: 405 });
   }
 
-  await requireAdmin(request);
+  const user = await requireAdmin(request);
 
   const formData = await request.formData();
   const intent = formData.get("intent");
@@ -47,8 +49,11 @@ export async function action({ request }: ActionFunctionArgs) {
 
   // Dismiss report
   if (intent === "dismiss") {
-    await prisma.report.delete({
-      where: { id: reportId },
+    await prisma.$transaction(async (tx) => {
+      await tx.report.delete({
+        where: { id: reportId },
+      });
+      await logAudit(tx, user.id, "REPORT_DISMISS", "Report", reportId, {});
     });
     return redirect("/admin/reports");
   }
@@ -60,16 +65,23 @@ export async function action({ request }: ActionFunctionArgs) {
       select: { reason: true },
     });
 
-    await prisma.ad.update({
-      where: { id: adId },
-      data: {
-        status: "REJECTED",
-        rejectionReason: `Taken down due to report: ${report?.reason || "Copyright/Content violation"}`,
-      },
-    });
+    await prisma.$transaction(async (tx) => {
+      await tx.ad.update({
+        where: { id: adId },
+        data: {
+          status: "REJECTED",
+          rejectionReason: `Taken down due to report: ${report?.reason || "Copyright/Content violation"}`,
+        },
+      });
 
-    await prisma.report.delete({
-      where: { id: reportId },
+      await tx.report.delete({
+        where: { id: reportId },
+      });
+
+      await logAudit(tx, user.id, "AD_TAKEDOWN", "Ad", adId, {
+        reportId,
+        reason: report?.reason,
+      });
     });
 
     return redirect("/admin/reports");
@@ -85,42 +97,7 @@ export default function AdminReportsRoute() {
 
   return (
     <div className="admin-container">
-      {/* Admin Navigation Bar */}
-      <div className="admin-nav-header">
-        <div className="admin-header-title">
-          <h1>Admin Moderation</h1>
-          <span className="badge-role">{user.role}</span>
-        </div>
-
-        <nav className="admin-nav-tabs" aria-label="Admin Tabs">
-          <NavLink
-            to="/admin/review"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            Pending Review
-          </NavLink>
-          <NavLink
-            to="/admin/ads"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            All Campaigns
-          </NavLink>
-          <NavLink
-            to="/admin/reports"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            Takedown Reports ({reports.length})
-          </NavLink>
-          {user.role === "ADMIN" && (
-            <NavLink
-              to="/admin/brands"
-              className={({ isActive }) => (isActive ? "tab-active" : "")}
-            >
-              Merge Brands
-            </NavLink>
-          )}
-        </nav>
-      </div>
+      <AdminNav currentRole={user.role} />
 
       <section className="admin-queue-section">
         <div className="section-header-row">
@@ -152,7 +129,7 @@ export default function AdminReportsRoute() {
                       </Link>
                     </h3>
                     <span className="report-ad-sub">
-                      Brand: {report.ad.brand.name} • Agency: {report.ad.org.name} • Current Status:{" "}
+                      Brand: {report.ad.brand.name} • Agency: {report.ad.org?.name || "Not credited"} • Current Status:{" "}
                       <strong>{report.ad.status}</strong>
                     </span>
                   </div>

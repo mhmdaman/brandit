@@ -42,7 +42,7 @@ export interface SearchResultAd {
     name: string;
     slug: string;
     verified: boolean;
-  };
+  } | null;
   tags: Array<{
     id: string;
     name: string;
@@ -133,14 +133,14 @@ export async function searchAds(params: SearchParams) {
 
   if (q) {
     whereConditions.push(Prisma.sql`(
-      to_tsvector('simple', a.title || ' ' || coalesce(a.description, '') || ' ' || b.name || ' ' || o.name || ' ' || coalesce(tag_agg.tag_names, '')) @@ websearch_to_tsquery('simple', ${q})
+      to_tsvector('simple', a.title || ' ' || coalesce(a.description, '') || ' ' || b.name || ' ' || coalesce(o.name, '') || ' ' || coalesce(tag_agg.tag_names, '')) @@ websearch_to_tsquery('simple', ${q})
       OR a.title % ${q}
       OR b.name % ${q}
-      OR o.name % ${q}
+      OR coalesce(o.name, '') % ${q}
       OR coalesce(tag_agg.tag_names, '') % ${q}
       OR similarity(a.title, ${q}) > 0.2
       OR similarity(b.name, ${q}) > 0.25
-      OR similarity(o.name, ${q}) > 0.25
+      OR (o.name IS NOT NULL AND similarity(o.name, ${q}) > 0.25)
     )`);
   }
 
@@ -190,10 +190,10 @@ export async function searchAds(params: SearchParams) {
   // Score expression for ranking
   const scoreExpr = q
     ? Prisma.sql`(
-        ts_rank(to_tsvector('simple', a.title || ' ' || coalesce(a.description, '') || ' ' || b.name || ' ' || o.name || ' ' || coalesce(tag_agg.tag_names, '')), websearch_to_tsquery('simple', ${q})) * 2.0
+        ts_rank(to_tsvector('simple', a.title || ' ' || coalesce(a.description, '') || ' ' || b.name || ' ' || coalesce(o.name, '') || ' ' || coalesce(tag_agg.tag_names, '')), websearch_to_tsquery('simple', ${q})) * 2.0
         + similarity(a.title, ${q}) * 3.0
         + similarity(b.name, ${q}) * 2.5
-        + similarity(o.name, ${q}) * 2.0
+        + (CASE WHEN o.name IS NOT NULL THEN similarity(o.name, ${q}) * 2.0 ELSE 0 END)
       )`
     : Prisma.sql`0`;
 
@@ -235,7 +235,7 @@ export async function searchAds(params: SearchParams) {
       ${scoreExpr} AS score
     FROM "Ad" a
     JOIN "Brand" b ON a."brandId" = b.id
-    JOIN "Organization" o ON a."orgId" = o.id
+    LEFT JOIN "Organization" o ON a."orgId" = o.id
     LEFT JOIN tag_agg ON a.id = tag_agg."adId"
     WHERE ${whereClause}
     ORDER BY ${orderClause}
@@ -254,7 +254,7 @@ export async function searchAds(params: SearchParams) {
     SELECT COUNT(DISTINCT a.id)::int AS count
     FROM "Ad" a
     JOIN "Brand" b ON a."brandId" = b.id
-    JOIN "Organization" o ON a."orgId" = o.id
+    LEFT JOIN "Organization" o ON a."orgId" = o.id
     LEFT JOIN tag_agg ON a.id = tag_agg."adId"
     WHERE ${whereClause};
   `;
@@ -289,12 +289,14 @@ export async function searchAds(params: SearchParams) {
       name: row.brandName,
       slug: row.brandSlug,
     },
-    org: {
-      id: row.orgId,
-      name: row.orgName,
-      slug: row.orgSlug,
-      verified: Boolean(row.orgVerified),
-    },
+    org: row.orgId
+      ? {
+          id: row.orgId,
+          name: row.orgName,
+          slug: row.orgSlug,
+          verified: Boolean(row.orgVerified),
+        }
+      : null,
     tags: Array.isArray(row.tagsJson) ? row.tagsJson : [],
   }));
 

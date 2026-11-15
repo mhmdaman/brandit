@@ -66,7 +66,7 @@ export async function getUser(request: Request): Promise<AuthUser | null> {
       include: { org: true },
     });
 
-    if (!user) {
+    if (!user || user.suspendedAt) {
       return null;
     }
 
@@ -87,6 +87,13 @@ export async function requireUser(request: Request): Promise<AuthUser> {
     const redirectTo = `${url.pathname}${url.search}`;
     const searchParams = new URLSearchParams([["redirectTo", redirectTo]]);
     throw redirect(`/login?${searchParams}`);
+  }
+
+  if (user.mustChangePassword) {
+    const url = new URL(request.url);
+    if (url.pathname !== "/account/password" && url.pathname !== "/logout") {
+      throw redirect("/account/password");
+    }
   }
 
   return user;

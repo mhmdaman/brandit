@@ -1,8 +1,10 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
-import { Form, Link, NavLink, useActionData, useLoaderData, useNavigation, useSearchParams } from "@remix-run/react";
+import { Form, Link, useActionData, useLoaderData, useNavigation, useSearchParams } from "@remix-run/react";
 import { prisma } from "~/db.server";
 import { requireAdmin } from "~/session.server";
+import { AdminNav } from "~/components/AdminNav";
+import { logAudit } from "~/utils/audit.server";
 
 export const meta: MetaFunction = () => {
   return [
@@ -41,7 +43,7 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   // ADMIN ONLY
-  await requireAdmin(request, { adminOnly: true });
+  const user = await requireAdmin(request, { adminOnly: true });
 
   const formData = await request.formData();
   const sourceBrandId = (formData.get("sourceBrandId") as string)?.trim();
@@ -107,6 +109,14 @@ export async function action({ request }: ActionFunctionArgs) {
       await tx.brand.delete({
         where: { id: sourceBrand.id },
       });
+
+      // 4. Log audit entry
+      await logAudit(tx, user.id, "BRAND_MERGE", "Brand", targetBrand.id, {
+        sourceBrandId: sourceBrand.id,
+        sourceBrandName: sourceBrand.name,
+        targetBrandId: targetBrand.id,
+        targetBrandName: targetBrand.name,
+      });
     });
 
     return redirect("/admin/brands?merged=true");
@@ -130,40 +140,7 @@ export default function AdminBrandsRoute() {
 
   return (
     <div className="admin-container">
-      {/* Admin Navigation Bar */}
-      <div className="admin-nav-header">
-        <div className="admin-header-title">
-          <h1>Admin Moderation</h1>
-          <span className="badge-role">{user.role}</span>
-        </div>
-
-        <nav className="admin-nav-tabs" aria-label="Admin Tabs">
-          <NavLink
-            to="/admin/review"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            Pending Review
-          </NavLink>
-          <NavLink
-            to="/admin/ads"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            All Campaigns
-          </NavLink>
-          <NavLink
-            to="/admin/reports"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            Takedown Reports
-          </NavLink>
-          <NavLink
-            to="/admin/brands"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            Merge Brands
-          </NavLink>
-        </nav>
-      </div>
+      <AdminNav currentRole={user.role} />
 
       {isMerged && (
         <div className="alert-banner alert-success" role="status">

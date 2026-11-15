@@ -2,15 +2,15 @@ import { useState, useEffect } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
 import { Form, Link, useActionData, useNavigation } from "@remix-run/react";
-import { Medium, Track, Platform } from "@prisma/client";
 import { prisma } from "~/db.server";
 import { requireUser } from "~/session.server";
-import { parseAdUrl } from "~/utils/parseAdUrl.server";
 import { checkSubmitRateLimit } from "~/utils/rateLimit.server";
-import { generateTagSlug, generateUniqueBrandSlug, generateUniqueProductSlug, slugify } from "~/utils/slugify.server";
-import { isValidHttpUrl, normaliseUrl } from "~/utils/url.server";
-import { fetchOEmbedThumbnail } from "~/utils/oembed.server";
 import { AdEmbed } from "~/components/AdEmbed";
+import {
+  validateAdFormData,
+  findOrCreateBrandAndProduct,
+  upsertAdTags,
+} from "~/utils/ad-validation.server";
 
 export const meta: MetaFunction = () => {
   return [
@@ -22,6 +22,9 @@ export const meta: MetaFunction = () => {
 export async function loader({ request }: LoaderFunctionArgs) {
   const user = await requireUser(request);
   if (!user.orgId) {
+    if (user.role === "ADMIN" || user.role === "EDITOR") {
+      return redirect("/admin/ads/new");
+    }
     return redirect("/onboarding");
   }
   return json({ user });
@@ -72,6 +75,9 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const user = await requireUser(request);
   if (!user.orgId) {
+    if (user.role === "ADMIN" || user.role === "EDITOR") {
+      return redirect("/admin/ads/new");
+    }
     return redirect("/onboarding");
   }
 
@@ -86,309 +92,57 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   const formData = await request.formData();
-  const rawUrl = (formData.get("url") as string)?.trim() || "";
-  const title = (formData.get("title") as string)?.trim() || "";
-  const description = (formData.get("description") as string)?.trim() || "";
-  const brand = (formData.get("brand") as string)?.trim() || "";
-  const product = (formData.get("product") as string)?.trim() || "";
-  const yearStr = (formData.get("year") as string)?.trim() || "";
-  const country = (formData.get("country") as string)?.trim() || "";
-  const medium = (formData.get("medium") as string)?.trim() || "";
-  const track = (formData.get("track") as string)?.trim() || "";
-  const school = (formData.get("school") as string)?.trim() || "";
-  const course = (formData.get("course") as string)?.trim() || "";
-  const tagsStr = (formData.get("tags") as string)?.trim() || "";
-  const imageUrl = (formData.get("imageUrl") as string)?.trim() || "";
+  const validation = await validateAdFormData(formData);
 
-  const fieldErrors: ActionData["fieldErrors"] = {};
-
-  // 1. URL Validation
-  if (!rawUrl) {
-    fieldErrors.url = "Media URL is required.";
-  } else if (!isValidHttpUrl(rawUrl)) {
-    fieldErrors.url = "URL must start with http:// or https://";
-  }
-
-  // 2. Title validation (3-150 chars)
-  if (!title) {
-    fieldErrors.title = "Campaign title is required.";
-  } else if (title.length < 3 || title.length > 150) {
-    fieldErrors.title = "Title must be between 3 and 150 characters.";
-  }
-
-  // 3. Description validation (max 2000 chars)
-  if (description && description.length > 2000) {
-    fieldErrors.description = "Description cannot exceed 2000 characters.";
-  }
-
-  // 4. Brand validation
-  if (!brand) {
-    fieldErrors.brand = "Brand name is required.";
-  } else if (brand.length > 100) {
-    fieldErrors.brand = "Brand name cannot exceed 100 characters.";
-  }
-
-  // 5. Product validation
-  if (product && product.length > 100) {
-    fieldErrors.product = "Product name cannot exceed 100 characters.";
-  }
-
-  // 6. Year validation (1950 to current year + 1)
-  const currentYear = new Date().getFullYear();
-  const yearNum = parseInt(yearStr, 10);
-  if (!yearStr || isNaN(yearNum)) {
-    fieldErrors.year = "Please enter a valid year.";
-  } else if (yearNum < 1950 || yearNum > currentYear + 1) {
-    fieldErrors.year = `Year must be between 1950 and ${currentYear + 1}.`;
-  }
-
-  // 7. Country validation
-  if (!country) {
-    fieldErrors.country = "Country is required.";
-  }
-
-  // 8. Enum validations
-  const validMediums = Object.values(Medium) as string[];
-  if (!medium || !validMediums.includes(medium)) {
-    fieldErrors.medium = "Please select a valid medium.";
-  }
-
-  const validTracks = Object.values(Track) as string[];
-  if (!track || !validTracks.includes(track)) {
-    fieldErrors.track = "Please select a valid track.";
-  } else if (track === "STUDENT") {
-    if (!school) {
-      fieldErrors.school = "School name is required for student submissions.";
-    } else if (school.length < 2 || school.length > 120) {
-      fieldErrors.school = "School name must be between 2 and 120 characters.";
-    }
-    if (course && course.length > 120) {
-      fieldErrors.course = "Course name cannot exceed 120 characters.";
-    }
-  }
-
-  // 9. Image URL validation (optional)
-  if (imageUrl && !isValidHttpUrl(imageUrl)) {
-    fieldErrors.imageUrl = "Image URL must start with http:// or https://";
-  }
-
-  // 10. Tags validation (max 8 tags, each max 30 chars)
-  const rawTags = tagsStr
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean);
-
-  if (rawTags.length > 8) {
-    fieldErrors.tags = "Maximum 8 tags allowed.";
-  } else {
-    for (const tag of rawTags) {
-      if (tag.length > 30) {
-        fieldErrors.tags = `Tag "${tag}" exceeds 30 characters.`;
-        break;
-      }
-    }
-  }
-
-  let normalisedUrl = "";
-  let parsedPlatform: { platform: Platform; externalId: string | null } = {
-    platform: Platform.OTHER,
-    externalId: null,
-  };
-
-  if (!fieldErrors.url) {
-    try {
-      normalisedUrl = await normaliseUrl(rawUrl);
-      const parsed = await parseAdUrl(rawUrl);
-      parsedPlatform = {
-        platform: parsed.platform as Platform,
-        externalId: parsed.externalId,
-      };
-    } catch {
-      fieldErrors.url = "Could not parse or normalize the provided media URL.";
-    }
-  }
-
-  // Check for duplicate ad URL
-  if (normalisedUrl) {
-    const existingAd = await prisma.ad.findFirst({
-      where: {
-        OR: [
-          { url: normalisedUrl },
-          { url: rawUrl },
-        ],
-      },
-      select: {
-        id: true,
-        title: true,
-        status: true,
-      },
-    });
-
-    if (existingAd) {
-      if (existingAd.status === "APPROVED") {
-        return json<ActionData>(
-          {
-            fieldErrors: {
-              url: `This campaign is already on Brandit: "${existingAd.title}".`,
-            },
-            existingApprovedAd: {
-              id: existingAd.id,
-              title: existingAd.title,
-            },
-            fields: {
-              url: rawUrl,
-              title,
-              description,
-              brand,
-              product,
-              year: yearStr,
-              country,
-              medium,
-              track,
-              school,
-              course,
-              tags: tagsStr,
-              imageUrl,
-            },
-          },
-          { status: 400 }
-        );
-      } else {
-        fieldErrors.url = "This campaign URL has already been submitted for review.";
-      }
-    }
-  }
-
-  if (Object.keys(fieldErrors).length > 0) {
+  if (!validation.isValid || !validation.parsedData) {
     return json<ActionData>(
       {
-        fieldErrors,
-        fields: {
-          url: rawUrl,
-          title,
-          description,
-          brand,
-          product,
-          year: yearStr,
-          country,
-          medium,
-          track,
-          school,
-          course,
-          tags: tagsStr,
-          imageUrl,
-        },
+        fieldErrors: validation.fieldErrors,
+        existingApprovedAd: validation.existingApprovedAd,
+        fields: validation.fields,
       },
       { status: 400 }
     );
   }
 
+  const { parsedData } = validation;
+
   try {
-    // 1. Find or create brand (find by slug or case-insensitive name)
-    const brandBaseSlug = slugify(brand);
-    let brandRecord = await prisma.brand.findUnique({
-      where: { slug: brandBaseSlug },
-    });
+    const result = await prisma.$transaction(async (tx) => {
+      // 1. Find or create brand and product
+      const { brandRecord, productRecord } = await findOrCreateBrandAndProduct(
+        tx,
+        parsedData.brandName,
+        parsedData.productName
+      );
 
-    if (!brandRecord) {
-      brandRecord = await prisma.brand.findFirst({
-        where: { name: { equals: brand, mode: "insensitive" } },
-      });
-    }
+      // 2. Upsert tags
+      const tagConnects = await upsertAdTags(tx, parsedData.rawTags);
 
-    if (!brandRecord) {
-      const uniqueBrandSlug = await generateUniqueBrandSlug(brand);
-      brandRecord = await prisma.brand.create({
+      // 3. Create the ad with orgId strictly from user.orgId
+      return tx.ad.create({
         data: {
-          name: brand,
-          slug: uniqueBrandSlug,
-        },
-      });
-    }
-
-    // 2. Find or create product under the brand (if given)
-    let productRecord = null;
-    if (product) {
-      const productBaseSlug = slugify(product);
-      productRecord = await prisma.product.findUnique({
-        where: {
-          brandId_slug: {
-            brandId: brandRecord.id,
-            slug: productBaseSlug,
+          title: parsedData.title,
+          description: parsedData.description,
+          url: parsedData.normalisedUrl,
+          platform: parsedData.platform,
+          externalId: parsedData.externalId,
+          imageUrl: parsedData.imageUrl,
+          medium: parsedData.medium,
+          track: parsedData.track,
+          school: parsedData.school,
+          course: parsedData.course,
+          year: parsedData.year,
+          country: parsedData.country,
+          status: "PENDING",
+          brandId: brandRecord.id,
+          productId: productRecord ? productRecord.id : null,
+          orgId: user.orgId,
+          tags: {
+            connect: tagConnects.map((t) => ({ id: t.id })),
           },
         },
       });
-
-      if (!productRecord) {
-        productRecord = await prisma.product.findFirst({
-          where: {
-            brandId: brandRecord.id,
-            name: { equals: product, mode: "insensitive" },
-          },
-        });
-      }
-
-      if (!productRecord) {
-        const uniqueProductSlug = await generateUniqueProductSlug(brandRecord.id, product);
-        productRecord = await prisma.product.create({
-          data: {
-            name: product,
-            slug: uniqueProductSlug,
-            brandId: brandRecord.id,
-          },
-        });
-      }
-    }
-
-    // 3. Upsert tags
-    const tagConnects: { id: string }[] = [];
-    for (const rawTag of rawTags.slice(0, 8)) {
-      const slug = generateTagSlug(rawTag);
-      if (!slug) continue;
-
-      const tagRecord = await prisma.tag.upsert({
-        where: { slug },
-        update: {},
-        create: {
-          name: rawTag.slice(0, 30),
-          slug,
-        },
-      });
-      tagConnects.push({ id: tagRecord.id });
-    }
-
-    // 4. Resolve thumbnail (best effort oEmbed for TikTok and Vimeo if not provided)
-    let finalImageUrl = imageUrl || null;
-    if (!finalImageUrl && (parsedPlatform.platform === Platform.TIKTOK || parsedPlatform.platform === Platform.VIMEO)) {
-      const oembedThumb = await fetchOEmbedThumbnail(parsedPlatform.platform, normalisedUrl);
-      if (oembedThumb) {
-        finalImageUrl = oembedThumb;
-      }
-    }
-
-    // 5. Create the ad with orgId strictly from user.orgId
-    await prisma.ad.create({
-      data: {
-        title,
-        description: description || null,
-        url: normalisedUrl,
-        platform: parsedPlatform.platform as any,
-        externalId: parsedPlatform.externalId,
-        imageUrl: finalImageUrl,
-        medium: medium as Medium,
-        track: track as Track,
-        school: track === "STUDENT" ? school : null,
-        course: track === "STUDENT" ? (course || null) : null,
-        year: yearNum,
-        country,
-        status: "PENDING",
-        brandId: brandRecord.id,
-        productId: productRecord ? productRecord.id : null,
-        orgId: user.orgId,
-        tags: {
-          connect: tagConnects.map((t) => ({ id: t.id })),
-        },
-      },
     });
 
     return redirect("/dashboard?submitted=true");
@@ -397,21 +151,7 @@ export async function action({ request }: ActionFunctionArgs) {
     return json<ActionData>(
       {
         formError: "Failed to submit ad. Please verify your fields and try again.",
-        fields: {
-          url: rawUrl,
-          title,
-          description,
-          brand,
-          product,
-          year: yearStr,
-          country,
-          medium,
-          track,
-          school,
-          course,
-          tags: tagsStr,
-          imageUrl,
-        },
+        fields: validation.fields,
       },
       { status: 500 }
     );

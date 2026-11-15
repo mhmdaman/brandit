@@ -16,7 +16,7 @@ export const meta: MetaFunction<typeof loader> = ({ data }) => {
       name: "description",
       content:
         data.ad.description ||
-        `Watch the campaign "${data.ad.title}" for ${data.ad.brand.name}, created by ${data.ad.org.name}.`,
+        `Watch the campaign "${data.ad.title}" for ${data.ad.brand.name}${data.ad.org ? `, created by ${data.ad.org.name}` : ""}.`,
     },
   ];
 };
@@ -43,6 +43,8 @@ export async function loader({ params }: LoaderFunctionArgs) {
       imageUrl: true,
       medium: true,
       track: true,
+      school: true,
+      course: true,
       year: true,
       country: true,
       featuredAt: true,
@@ -202,11 +204,17 @@ export default function AdDetail() {
             <div className="attribute-row">
               <span className="attr-label">Posting Agency</span>
               <span className="attr-value">
-                <Link to={`/agencies/${ad.org.slug}`}>{ad.org.name}</Link>
-                {ad.org.verified && (
-                  <span className="badge-verified-sm" title="Verified Creator/Agency">
-                    ✓
-                  </span>
+                {ad.org ? (
+                  <>
+                    <Link to={`/agencies/${ad.org.slug}`}>{ad.org.name}</Link>
+                    {ad.org.verified && (
+                      <span className="badge-verified-sm" title="Verified Creator/Agency">
+                        ✓
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span style={{ color: "var(--text-muted)" }}>Agency: not credited</span>
                 )}
               </span>
             </div>
@@ -228,7 +236,15 @@ export default function AdDetail() {
 
             <div className="attribute-row">
               <span className="attr-label">Track</span>
-              <span className="attr-value">{ad.track}</span>
+              <span className="attr-value">
+                {ad.track === "STUDENT" ? (
+                  <span>
+                    🎓 Student Work {ad.school ? `(${ad.school}${ad.course ? ` — ${ad.course}` : ""})` : ""}
+                  </span>
+                ) : (
+                  ad.track
+                )}
+              </span>
             </div>
 
             {ad.tags.length > 0 && (

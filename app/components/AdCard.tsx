@@ -17,10 +17,10 @@ export interface AdCardProps {
       name: string;
       slug: string;
     };
-    org: {
+    org?: {
       name: string;
       slug: string;
-    };
+    } | null;
   };
   isBookmarked?: boolean;
   isLoggedIn?: boolean;
@@ -47,7 +47,6 @@ export function AdCard({ ad, isBookmarked = false, isLoggedIn = false }: AdCardP
     <article
       className="ad-card"
       id={`ad-card-${ad.id}`}
-      style={{ display: hasValidImage === true ? "flex" : "none" }}
     >
       <div className="ad-card-thumb-wrap">
         <Link to={`/ads/${ad.id}`} className="ad-card-thumb-link" tabIndex={-1} aria-hidden="true">
@@ -113,10 +112,16 @@ export function AdCard({ ad, isBookmarked = false, isLoggedIn = false }: AdCardP
               {ad.brand.name}
             </Link>
           </div>
-          <div className="ad-card-agency">
-            <span>By</span>
-            <Link to={`/agencies/${ad.org.slug}`}>{ad.org.name}</Link>
-          </div>
+          {ad.org ? (
+            <div className="ad-card-agency">
+              <span>By</span>
+              <Link to={`/agencies/${ad.org.slug}`}>{ad.org.name}</Link>
+            </div>
+          ) : (
+            <div className="ad-card-agency" style={{ color: "var(--text-muted)" }}>
+              <span>Agency: not credited</span>
+            </div>
+          )}
           {ad.track === "STUDENT" && ad.school && (
             <div className="ad-card-school" title={ad.course ? `${ad.school} - ${ad.course}` : ad.school}>
               <span>🎓 {ad.school}</span>

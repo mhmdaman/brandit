@@ -1,9 +1,12 @@
+import { useState } from "react";
 import type { ActionFunctionArgs, LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json, redirect } from "@remix-run/node";
-import { Form, Link, NavLink, useLoaderData, useNavigation, useSearchParams } from "@remix-run/react";
+import { Form, Link, useLoaderData, useNavigation, useSearchParams } from "@remix-run/react";
 import type { AdStatus } from "@prisma/client";
 import { prisma } from "~/db.server";
 import { requireAdmin } from "~/session.server";
+import { AdminNav } from "~/components/AdminNav";
+import { logAudit } from "~/utils/audit.server";
 
 export const meta: MetaFunction = () => {
   return [
@@ -13,7 +16,7 @@ export const meta: MetaFunction = () => {
 };
 
 export async function loader({ request }: LoaderFunctionArgs) {
-  const user = await requireAdmin(request);
+  const user = await requireAdmin(request, { adminOnly: false });
 
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim() || "";
@@ -22,15 +25,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const whereClause: any = {};
 
   if (statusFilter && ["PENDING", "APPROVED", "REJECTED"].includes(statusFilter)) {
-    whereClause.status = statusFilter;
+    whereClause.status = statusFilter as AdStatus;
   }
 
   if (q) {
-    whereClause.OR = [
-      { title: { contains: q, mode: "insensitive" } },
-      { brand: { name: { contains: q, mode: "insensitive" } } },
-      { org: { name: { contains: q, mode: "insensitive" } } },
-    ];
+    whereConditionsOr(whereClause, q);
   }
 
   const ads = await prisma.ad.findMany({
@@ -47,30 +46,127 @@ export async function loader({ request }: LoaderFunctionArgs) {
   return json({ user, ads, q, statusFilter });
 }
 
+function whereConditionsOr(whereClause: any, q: string) {
+  whereClause.OR = [
+    { title: { contains: q, mode: "insensitive" } },
+    { brand: { name: { contains: q, mode: "insensitive" } } },
+    { org: { name: { contains: q, mode: "insensitive" } } },
+  ];
+}
+
+interface ActionData {
+  error?: string;
+  success?: string;
+}
+
 export async function action({ request }: ActionFunctionArgs) {
   if (request.method.toUpperCase() !== "POST") {
-    return json({ error: "Method not allowed" }, { status: 405 });
+    return json<ActionData>({ error: "Method not allowed" }, { status: 405 });
   }
 
-  await requireAdmin(request);
-
+  const user = await requireAdmin(request, { adminOnly: false });
   const formData = await request.formData();
-  const intent = formData.get("intent");
+  const intent = formData.get("intent") as string;
   const adId = (formData.get("adId") as string)?.trim();
+  const adIds = formData.getAll("adIds").map((id) => (id as string).trim()).filter(Boolean);
 
+  // Bulk actions handling
+  if (intent?.startsWith("bulk_")) {
+    if (adIds.length === 0) {
+      return json<ActionData>({ error: "Please select at least one campaign for bulk action." }, { status: 400 });
+    }
+
+    const cappedIds = adIds.slice(0, 50);
+
+    if (intent === "bulk_approve") {
+      await prisma.$transaction(async (tx) => {
+        await tx.ad.updateMany({
+          where: { id: { in: cappedIds } },
+          data: { status: "APPROVED", rejectionReason: null },
+        });
+
+        await logAudit(tx, user.id, "AD_BULK_APPROVE", "Ad", null, {
+          count: cappedIds.length,
+          adIds: cappedIds,
+        });
+      });
+
+      return redirect(request.url);
+    }
+
+    if (intent === "bulk_reject") {
+      const sharedReason = (formData.get("bulkRejectionReason") as string)?.trim() || "Rejected by administrator.";
+
+      await prisma.$transaction(async (tx) => {
+        await tx.ad.updateMany({
+          where: { id: { in: cappedIds } },
+          data: { status: "REJECTED", rejectionReason: sharedReason },
+        });
+
+        await logAudit(tx, user.id, "AD_BULK_REJECT", "Ad", null, {
+          count: cappedIds.length,
+          adIds: cappedIds,
+          reason: sharedReason,
+        });
+      });
+
+      return redirect(request.url);
+    }
+
+    if (intent === "bulk_feature") {
+      await prisma.$transaction(async (tx) => {
+        await tx.ad.updateMany({
+          where: { id: { in: cappedIds } },
+          data: { featuredAt: new Date() },
+        });
+
+        await logAudit(tx, user.id, "AD_BULK_FEATURE", "Ad", null, {
+          count: cappedIds.length,
+          adIds: cappedIds,
+        });
+      });
+
+      return redirect(request.url);
+    }
+
+    if (intent === "bulk_unfeature") {
+      await prisma.$transaction(async (tx) => {
+        await tx.ad.updateMany({
+          where: { id: { in: cappedIds } },
+          data: { featuredAt: null },
+        });
+
+        await logAudit(tx, user.id, "AD_BULK_UNFEATURE", "Ad", null, {
+          count: cappedIds.length,
+          adIds: cappedIds,
+        });
+      });
+
+      return redirect(request.url);
+    }
+  }
+
+  // Single row actions
   if (!adId) {
-    return json({ error: "Ad ID is required" }, { status: 400 });
+    return json<ActionData>({ error: "Ad ID is required" }, { status: 400 });
   }
 
   if (intent === "set-status") {
     const newStatus = (formData.get("status") as string)?.trim() as AdStatus;
     if (["PENDING", "APPROVED", "REJECTED"].includes(newStatus)) {
-      await prisma.ad.update({
-        where: { id: adId },
-        data: {
+      await prisma.$transaction(async (tx) => {
+        const updated = await tx.ad.update({
+          where: { id: adId },
+          data: {
+            status: newStatus,
+            rejectionReason: newStatus === "REJECTED" ? "Rejected by administrator." : null,
+          },
+        });
+
+        await logAudit(tx, user.id, "AD_STATUS_UPDATE", "Ad", adId, {
+          title: updated.title,
           status: newStatus,
-          rejectionReason: newStatus === "REJECTED" ? "Rejected by administrator." : null,
-        },
+        });
       });
     }
     return redirect(request.url);
@@ -79,68 +175,77 @@ export async function action({ request }: ActionFunctionArgs) {
   if (intent === "toggle-feature") {
     const ad = await prisma.ad.findUnique({
       where: { id: adId },
-      select: { featuredAt: true },
+      select: { id: true, title: true, featuredAt: true },
     });
+
     if (ad) {
-      await prisma.ad.update({
-        where: { id: adId },
-        data: {
-          featuredAt: ad.featuredAt ? null : new Date(),
-        },
+      const newFeatured = ad.featuredAt ? null : new Date();
+
+      await prisma.$transaction(async (tx) => {
+        await tx.ad.update({
+          where: { id: adId },
+          data: { featuredAt: newFeatured },
+        });
+
+        await logAudit(
+          tx,
+          user.id,
+          newFeatured ? "AD_FEATURE" : "AD_UNFEATURE",
+          "Ad",
+          adId,
+          { title: ad.title }
+        );
       });
     }
     return redirect(request.url);
   }
 
-  return json({ error: "Invalid intent" }, { status: 400 });
+  return json<ActionData>({ error: "Invalid intent" }, { status: 400 });
 }
 
 export default function AdminAdsRoute() {
   const { user, ads, q, statusFilter } = useLoaderData<typeof loader>();
-  const [searchParams] = useSearchParams();
   const navigation = useNavigation();
   const isSubmitting = navigation.state === "submitting";
 
-  return (
-    <div className="admin-container">
-      {/* Admin Navigation Bar */}
-      <div className="admin-nav-header">
-        <div className="admin-header-title">
-          <h1>Admin Moderation</h1>
-          <span className="badge-role">{user.role}</span>
-        </div>
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-        <nav className="admin-nav-tabs" aria-label="Admin Tabs">
-          <NavLink
-            to="/admin/review"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            Pending Review
-          </NavLink>
-          <NavLink
-            to="/admin/ads"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            All Campaigns ({ads.length})
-          </NavLink>
-          <NavLink
-            to="/admin/reports"
-            className={({ isActive }) => (isActive ? "tab-active" : "")}
-          >
-            Takedown Reports
-          </NavLink>
-          {user.role === "ADMIN" && (
-            <NavLink
-              to="/admin/brands"
-              className={({ isActive }) => (isActive ? "tab-active" : "")}
-            >
-              Merge Brands
-            </NavLink>
-          )}
-        </nav>
+  const toggleSelectAll = () => {
+    if (selectedIds.length === ads.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(ads.map((a) => a.id));
+    }
+  };
+
+  const toggleSelectId = (id: string) => {
+    if (selectedIds.includes(id)) {
+      setSelectedIds(selectedIds.filter((item) => item !== id));
+    } else {
+      setSelectedIds([...selectedIds, id]);
+    }
+  };
+
+  return (
+    <div className="admin-page-container">
+      <AdminNav currentRole={user.role} />
+
+      <div className="admin-overview-header" style={{ margin: "2rem 0 1rem" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
+          <div>
+            <h1>Campaign Archive ({ads.length})</h1>
+            <p style={{ color: "var(--text-muted)" }}>
+              Search, filter status, and perform bulk operations on advertising campaigns.
+            </p>
+          </div>
+          <Link to="/admin/ads/new" className="btn btn-primary">
+            + Add Campaign
+          </Link>
+        </div>
       </div>
 
       <section className="admin-queue-section">
+        {/* Search & Status Filters */}
         <div className="admin-filters-bar">
           <Form method="get" className="admin-search-form">
             <input
@@ -179,102 +284,181 @@ export default function AdminAdsRoute() {
             <p>Try searching with different keywords or removing filters.</p>
           </div>
         ) : (
-          <div className="table-wrapper">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Campaign &amp; Brand</th>
-                  <th>Submitting Org</th>
-                  <th>Year</th>
-                  <th>Featured</th>
-                  <th>Status</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ads.map((ad) => (
-                  <tr key={ad.id}>
-                    <td>
-                      <div className="table-ad-cell">
-                        <span className="table-ad-title">
-                          <Link to={`/ads/${ad.id}`} className="ad-table-link">
-                            {ad.title}
-                          </Link>
-                        </span>
-                        <span className="table-ad-brand">
-                          {ad.brand.name}
-                          {ad.product && ` • ${ad.product.name}`}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <Link to={`/agencies/${ad.org.slug}`} className="ad-table-link">
-                        {ad.org.name}
-                      </Link>
-                    </td>
-                    <td>{ad.year}</td>
-                    <td>
-                      <Form method="post" style={{ display: "inline" }}>
-                        <input type="hidden" name="intent" value="toggle-feature" />
-                        <input type="hidden" name="adId" value={ad.id} />
-                        <button
-                          type="submit"
-                          className={`btn-feature-pill ${
-                            ad.featuredAt ? "featured-active" : ""
-                          }`}
-                          disabled={isSubmitting}
-                          title={ad.featuredAt ? "Remove from featured" : "Feature on homepage"}
-                        >
-                          {ad.featuredAt ? "★ Featured" : "☆ Feature"}
-                        </button>
-                      </Form>
-                    </td>
-                    <td>
-                      <span
-                        className={`status-badge ${
-                          ad.status === "APPROVED"
-                            ? "badge-approved"
-                            : ad.status === "PENDING"
-                            ? "badge-pending"
-                            : "badge-rejected"
-                        }`}
-                      >
-                        {ad.status}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: "right" }}>
-                      <div className="table-actions-cell">
-                        <Form method="post" className="inline-action-form">
-                          <input type="hidden" name="intent" value="set-status" />
-                          <input type="hidden" name="adId" value={ad.id} />
-                          <select
-                            name="status"
-                            defaultValue={ad.status}
-                            onChange={(e) => e.target.form?.requestSubmit()}
-                            className="select-status-inline"
-                          >
-                            <option value="APPROVED">Set Approved</option>
-                            <option value="PENDING">Set Pending</option>
-                            <option value="REJECTED">Set Rejected</option>
-                          </select>
-                        </Form>
+          <Form method="post">
+            {/* Bulk Action Bar */}
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "0.875rem 1.25rem",
+                background: "var(--bg-surface)",
+                border: "1px solid var(--border-subtle)",
+                borderRadius: "var(--radius-sm)",
+                marginBottom: "1rem",
+                flexWrap: "wrap",
+                gap: "1rem",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.length === ads.length && ads.length > 0}
+                    onChange={toggleSelectAll}
+                  />
+                  Select All ({selectedIds.length}/{ads.length})
+                </label>
+              </div>
 
-                        <Link
-                          to={`/dashboard/ads/${ad.id}/edit`}
-                          className="btn-action-edit"
-                        >
-                          Edit
-                        </Link>
-                      </div>
-                    </td>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  name="bulkRejectionReason"
+                  placeholder="Rejection reason..."
+                  style={{ fontSize: "0.8125rem", padding: "0.375rem 0.625rem", width: "180px" }}
+                />
+
+                <button
+                  type="submit"
+                  name="intent"
+                  value="bulk_approve"
+                  disabled={isSubmitting || selectedIds.length === 0}
+                  className="btn btn-success btn-sm"
+                >
+                  ✓ Approve ({selectedIds.length})
+                </button>
+
+                <button
+                  type="submit"
+                  name="intent"
+                  value="bulk_reject"
+                  disabled={isSubmitting || selectedIds.length === 0}
+                  className="btn btn-danger btn-sm"
+                >
+                  ✕ Reject ({selectedIds.length})
+                </button>
+
+                <button
+                  type="submit"
+                  name="intent"
+                  value="bulk_feature"
+                  disabled={isSubmitting || selectedIds.length === 0}
+                  className="btn btn-secondary btn-sm"
+                >
+                  ★ Feature ({selectedIds.length})
+                </button>
+
+                <button
+                  type="submit"
+                  name="intent"
+                  value="bulk_unfeature"
+                  disabled={isSubmitting || selectedIds.length === 0}
+                  className="btn btn-secondary btn-sm"
+                >
+                  ☆ Unfeature
+                </button>
+              </div>
+            </div>
+
+            <div className="table-wrapper">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: "40px" }}></th>
+                    <th>Campaign &amp; Brand</th>
+                    <th>Submitting Org</th>
+                    <th>Year</th>
+                    <th>Featured</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {ads.map((ad) => {
+                    const isChecked = selectedIds.includes(ad.id);
+
+                    return (
+                      <tr key={ad.id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            name="adIds"
+                            value={ad.id}
+                            checked={isChecked}
+                            onChange={() => toggleSelectId(ad.id)}
+                          />
+                        </td>
+                        <td>
+                          <div className="table-ad-cell">
+                            <span className="table-ad-title">
+                              <Link to={`/ads/${ad.id}`} className="ad-table-link">
+                                {ad.title}
+                              </Link>
+                            </span>
+                            <span className="table-ad-brand">
+                              {ad.brand.name}
+                              {ad.product && ` • ${ad.product.name}`}
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          {ad.org ? (
+                            <Link to={`/agencies/${ad.org.slug}`} className="ad-table-link">
+                              {ad.org.name}
+                            </Link>
+                          ) : (
+                            <span style={{ color: "var(--text-muted)" }}>Not credited</span>
+                          )}
+                        </td>
+                        <td>{ad.year}</td>
+                        <td>
+                          <button
+                            type="submit"
+                            name="singleFeatureId"
+                            value={ad.id}
+                            formAction="/admin/review"
+                            className={`btn-feature-pill ${
+                              ad.featuredAt ? "featured-active" : ""
+                            }`}
+                            disabled={isSubmitting}
+                            title={ad.featuredAt ? "Remove from featured" : "Feature on homepage"}
+                          >
+                            {ad.featuredAt ? "★ Featured" : "☆ Feature"}
+                          </button>
+                        </td>
+                        <td>
+                          <span
+                            className={`status-badge ${
+                              ad.status === "APPROVED"
+                                ? "badge-approved"
+                                : ad.status === "PENDING"
+                                ? "badge-pending"
+                                : "badge-rejected"
+                            }`}
+                          >
+                            {ad.status}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          <div className="table-actions-cell">
+                            <Link
+                              to={`/dashboard/ads/${ad.id}/edit`}
+                              className="btn btn-secondary btn-sm"
+                            >
+                              Edit
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Form>
         )}
       </section>
     </div>
   );
 }
-

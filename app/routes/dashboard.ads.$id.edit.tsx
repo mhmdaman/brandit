@@ -19,6 +19,9 @@ export const meta: MetaFunction = () => {
 export async function loader({ request, params }: LoaderFunctionArgs) {
   const user = await requireUser(request);
   if (!user.orgId) {
+    if (user.role === "ADMIN" || user.role === "EDITOR") {
+      return redirect("/admin/ads");
+    }
     return redirect("/onboarding");
   }
 
@@ -76,6 +79,9 @@ export async function action({ request, params }: ActionFunctionArgs) {
 
   const user = await requireUser(request);
   if (!user.orgId) {
+    if (user.role === "ADMIN" || user.role === "EDITOR") {
+      return redirect("/admin/ads");
+    }
     return redirect("/onboarding");
   }
 

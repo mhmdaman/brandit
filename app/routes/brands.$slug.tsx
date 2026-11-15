@@ -68,7 +68,9 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
   const yearsSet = new Set<number>();
 
   for (const item of brandAdsMeta) {
-    agencyMap.set(item.org.slug, item.org);
+    if (item.org) {
+      agencyMap.set(item.org.slug, item.org);
+    }
     yearsSet.add(item.year);
   }
 

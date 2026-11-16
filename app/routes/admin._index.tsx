@@ -49,67 +49,73 @@ export default function AdminOverviewRoute() {
   const isAdmin = user.role === "ADMIN";
 
   return (
-    <div className="admin-page-container">
+    <div className="admin-container">
       <AdminNav currentRole={user.role} />
 
-      <div className="admin-overview-header" style={{ margin: "2rem 0 1.5rem" }}>
+      <div className="admin-overview-header">
         <h1>Administration Overview</h1>
-        <p style={{ color: "var(--text-muted)" }}>
+        <p>
           Signed in as <strong>{user.email}</strong> ({user.role})
         </p>
       </div>
 
       <div className="admin-stats-grid">
         <Link to="/admin/review" className="admin-stat-card">
-          <div className="stat-label">Pending Review</div>
-          <div className="stat-value" style={{ color: counts.pendingAds > 0 ? "var(--warning)" : "inherit" }}>
+          <div className="admin-stat-label">Pending Review</div>
+          <div
+            className="admin-stat-value"
+            style={{ color: counts.pendingAds > 0 ? "#f59e0b" : "inherit" }}
+          >
             {counts.pendingAds}
           </div>
-          <div className="stat-hint">Submissions awaiting review →</div>
+          <div className="admin-stat-hint">Submissions awaiting review →</div>
         </Link>
 
         <Link to="/admin/reports" className="admin-stat-card">
-          <div className="stat-label">Open Reports</div>
-          <div className="stat-value" style={{ color: counts.openReports > 0 ? "var(--error)" : "inherit" }}>
+          <div className="admin-stat-label">Open Reports</div>
+          <div
+            className="admin-stat-value"
+            style={{ color: counts.openReports > 0 ? "#ef4444" : "inherit" }}
+          >
             {counts.openReports}
           </div>
-          <div className="stat-hint">Takedown requests →</div>
+          <div className="admin-stat-hint">Takedown requests →</div>
         </Link>
 
         <Link to="/admin/ads" className="admin-stat-card">
-          <div className="stat-label">Approved Campaigns</div>
-          <div className="stat-value">{counts.approvedAds}</div>
-          <div className="stat-hint">Live archive campaigns →</div>
+          <div className="admin-stat-label">Approved Campaigns</div>
+          <div className="admin-stat-value">{counts.approvedAds}</div>
+          <div className="admin-stat-hint">Live archive campaigns →</div>
         </Link>
 
         {isAdmin && (
           <Link to="/admin/users" className="admin-stat-card">
-            <div className="stat-label">Registered Users</div>
-            <div className="stat-value">{counts.users}</div>
-            <div className="stat-hint">Manage accounts and roles →</div>
+            <div className="admin-stat-label">Registered Users</div>
+            <div className="admin-stat-value">{counts.users}</div>
+            <div className="admin-stat-hint">Manage accounts and roles →</div>
           </Link>
         )}
 
         {isAdmin && (
           <Link to="/admin/orgs" className="admin-stat-card">
-            <div className="stat-label">Organizations</div>
-            <div className="stat-value">{counts.orgs}</div>
-            <div className="stat-hint">Agencies, brands & creators →</div>
+            <div className="admin-stat-label">Organizations</div>
+            <div className="admin-stat-value">{counts.orgs}</div>
+            <div className="admin-stat-hint">Agencies, brands & creators →</div>
           </Link>
         )}
 
         {isAdmin && (
           <Link to="/admin/brands" className="admin-stat-card">
-            <div className="stat-label">Brands</div>
-            <div className="stat-value">{counts.brands}</div>
-            <div className="stat-hint">Brand catalogue & merge →</div>
+            <div className="admin-stat-label">Brands</div>
+            <div className="admin-stat-value">{counts.brands}</div>
+            <div className="admin-stat-hint">Brand catalogue & merge →</div>
           </Link>
         )}
       </div>
 
-      <div style={{ marginTop: "2.5rem", padding: "1.5rem", background: "var(--bg-surface)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-md)" }}>
-        <h3 style={{ marginBottom: "1rem" }}>Quick Actions</h3>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
+      <div className="admin-quick-actions-card">
+        <h3 className="quick-actions-title">Quick Actions</h3>
+        <div className="quick-actions-row">
           <Link to="/admin/ads/new" className="btn btn-primary">
             + Add Campaign Directly
           </Link>

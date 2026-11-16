@@ -30,13 +30,6 @@ export function AdminNav({ currentRole }: { currentRole?: UserRole }) {
           All Campaigns
         </NavLink>
 
-        <NavLink
-          to="/admin/ads/new"
-          className={({ isActive }) => `admin-nav-item ${isActive ? "active" : ""}`}
-        >
-          + Add Campaign
-        </NavLink>
-
         {isAdmin && (
           <NavLink
             to="/admin/users"

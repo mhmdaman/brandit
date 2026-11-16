@@ -5,6 +5,7 @@ import { prisma } from "~/db.server";
 import { Platform } from "@prisma/client";
 import { AdCard } from "~/components/AdCard";
 import { Pagination } from "~/components/Pagination";
+import { SearchBar } from "~/components/SearchBar";
 
 export const meta: MetaFunction = () => {
   return [
@@ -91,38 +92,12 @@ export default function Index() {
               captured the world's attention.
             </p>
 
-            <Form method="get" action="/brands" className="hero-search-form">
-              <div className="hero-search-wrap">
-                <svg
-                  className="hero-search-icon"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <circle
-                    cx="8.5"
-                    cy="8.5"
-                    r="5.5"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                  />
-                  <path
-                    d="M13 13l3.5 3.5"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <input
-                  type="text"
-                  name="q"
-                  placeholder="Search campaigns..."
-                  className="hero-search-input"
-                  aria-label="Search campaigns"
-                  autoComplete="off"
-                />
-              </div>
-            </Form>
+            <div className="hero-search-container">
+              <SearchBar
+                placeholder="Search campaigns, brands, agencies..."
+                className="hero-search-bar"
+              />
+            </div>
           </div>
 
           {/* ── Clapperboard photo ── */}

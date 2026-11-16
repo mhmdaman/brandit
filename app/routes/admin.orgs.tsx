@@ -278,31 +278,31 @@ export default function AdminOrgsRoute() {
   );
 
   return (
-    <div className="admin-page-container">
+    <div className="admin-container">
       <AdminNav currentRole={user.role} />
 
-      <div className="admin-overview-header" style={{ margin: "2rem 0 1rem" }}>
+      <div className="admin-overview-header">
         <h1>Organizations ({totalCount})</h1>
-        <p style={{ color: "var(--text-muted)" }}>
+        <p>
           Manage agencies, creative studios, and brand entity profiles.
         </p>
       </div>
 
       {actionData?.successMessage && (
-        <div className="alert-banner alert-success" role="alert" style={{ marginBottom: "1.5rem" }}>
+        <div className="alert-banner alert-success" role="alert">
           {actionData.successMessage}
         </div>
       )}
 
       {actionData?.formError && (
-        <div className="alert-banner alert-error" role="alert" style={{ marginBottom: "1.5rem" }}>
+        <div className="alert-banner alert-error" role="alert">
           {actionData.formError}
         </div>
       )}
 
       {/* Filter / Search Bar */}
-      <Form method="get" className="search-filter-form" style={{ marginBottom: "1.5rem" }}>
-        <div className="filter-input-group filter-q-group" style={{ flex: 2 }}>
+      <Form method="get" className="search-filter-form">
+        <div className="filter-input-group filter-q-group">
           <input
             type="search"
             name="q"
@@ -312,7 +312,7 @@ export default function AdminOrgsRoute() {
           />
         </div>
 
-        <div className="filter-select-group" style={{ flex: 1 }}>
+        <div className="filter-select-group">
           <select name="type" defaultValue={filters.type} className="filter-select">
             <option value="">All Types</option>
             <option value="AGENCY">AGENCY</option>
@@ -324,6 +324,12 @@ export default function AdminOrgsRoute() {
         <button type="submit" className="btn btn-primary">
           Filter
         </button>
+
+        {(filters.q || filters.type) && (
+          <Link to="/admin/orgs" className="btn btn-secondary">
+            Reset
+          </Link>
+        )}
       </Form>
 
       {/* Organizations Table */}

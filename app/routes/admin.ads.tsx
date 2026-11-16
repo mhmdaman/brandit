@@ -67,8 +67,70 @@ export async function action({ request }: ActionFunctionArgs) {
   const user = await requireAdmin(request, { adminOnly: false });
   const formData = await request.formData();
   const intent = formData.get("intent") as string;
-  const adId = (formData.get("adId") as string)?.trim();
+  const singleFeatureId = (formData.get("singleFeatureId") as string)?.trim();
+  const singleApproveId = (formData.get("singleApproveId") as string)?.trim();
+  const singleRejectId = (formData.get("singleRejectId") as string)?.trim();
+  const adId = ((formData.get("adId") as string)?.trim()) || singleFeatureId || singleApproveId || singleRejectId;
   const adIds = formData.getAll("adIds").map((id) => (id as string).trim()).filter(Boolean);
+
+  // Single Feature Quick Action
+  if (singleFeatureId) {
+    const ad = await prisma.ad.findUnique({
+      where: { id: singleFeatureId },
+      select: { id: true, title: true, featuredAt: true },
+    });
+
+    if (ad) {
+      const newFeatured = ad.featuredAt ? null : new Date();
+
+      await prisma.$transaction(async (tx) => {
+        await tx.ad.update({
+          where: { id: ad.id },
+          data: { featuredAt: newFeatured },
+        });
+
+        await logAudit(
+          tx,
+          user.id,
+          newFeatured ? "AD_FEATURE" : "AD_UNFEATURE",
+          "Ad",
+          ad.id,
+          { title: ad.title }
+        );
+      });
+    }
+    return redirect(request.url);
+  }
+
+  // Single Approve Quick Action
+  if (singleApproveId) {
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.ad.update({
+        where: { id: singleApproveId },
+        data: { status: "APPROVED", rejectionReason: null },
+      });
+
+      await logAudit(tx, user.id, "AD_APPROVE", "Ad", singleApproveId, {
+        title: updated.title,
+      });
+    });
+    return redirect(request.url);
+  }
+
+  // Single Reject Quick Action
+  if (singleRejectId) {
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.ad.update({
+        where: { id: singleRejectId },
+        data: { status: "REJECTED", rejectionReason: "Rejected by administrator." },
+      });
+
+      await logAudit(tx, user.id, "AD_REJECT", "Ad", singleRejectId, {
+        title: updated.title,
+      });
+    });
+    return redirect(request.url);
+  }
 
   // Bulk actions handling
   if (intent?.startsWith("bulk_")) {
@@ -227,20 +289,15 @@ export default function AdminAdsRoute() {
   };
 
   return (
-    <div className="admin-page-container">
+    <div className="admin-container">
       <AdminNav currentRole={user.role} />
 
-      <div className="admin-overview-header" style={{ margin: "2rem 0 1rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem" }}>
-          <div>
-            <h1>Campaign Archive ({ads.length})</h1>
-            <p style={{ color: "var(--text-muted)" }}>
-              Search, filter status, and perform bulk operations on advertising campaigns.
-            </p>
-          </div>
-          <Link to="/admin/ads/new" className="btn btn-primary">
-            + Add Campaign
-          </Link>
+      <div className="admin-overview-header">
+        <div>
+          <h1>Campaign Archive ({ads.length})</h1>
+          <p style={{ color: "var(--text-muted)" }}>
+            Search, filter status, and perform bulk operations on advertising campaigns.
+          </p>
         </div>
       </div>
 
@@ -285,81 +342,77 @@ export default function AdminAdsRoute() {
           </div>
         ) : (
           <Form method="post">
-            {/* Bulk Action Bar */}
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "0.875rem 1.25rem",
-                background: "var(--bg-surface)",
-                border: "1px solid var(--border-subtle)",
-                borderRadius: "var(--radius-sm)",
-                marginBottom: "1rem",
-                flexWrap: "wrap",
-                gap: "1rem",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontWeight: 600 }}>
+            {/* Bulk Action Bar — Only appears when campaigns are selected */}
+            {selectedIds.length > 0 && (
+              <div className="bulk-action-bar active-selection-bar">
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.length === ads.length && ads.length > 0}
+                      onChange={toggleSelectAll}
+                    />
+                    Selected ({selectedIds.length}/{ads.length})
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIds([])}
+                    style={{ background: "none", border: "none", color: "#aaaaaa", fontSize: "0.8125rem", textDecoration: "underline", cursor: "pointer", padding: 0 }}
+                  >
+                    Clear selection
+                  </button>
+                </div>
+
+                <div className="bulk-actions-controls">
                   <input
-                    type="checkbox"
-                    checked={selectedIds.length === ads.length && ads.length > 0}
-                    onChange={toggleSelectAll}
+                    type="text"
+                    name="bulkRejectionReason"
+                    placeholder="Rejection reason..."
+                    style={{ fontSize: "0.8125rem", padding: "0.375rem 0.625rem", width: "180px" }}
                   />
-                  Select All ({selectedIds.length}/{ads.length})
-                </label>
+
+                  <button
+                    type="submit"
+                    name="intent"
+                    value="bulk_approve"
+                    disabled={isSubmitting}
+                    className="btn btn-success btn-sm"
+                  >
+                    ✓ Approve ({selectedIds.length})
+                  </button>
+
+                  <button
+                    type="submit"
+                    name="intent"
+                    value="bulk_reject"
+                    disabled={isSubmitting}
+                    className="btn btn-danger btn-sm"
+                  >
+                    ✕ Reject ({selectedIds.length})
+                  </button>
+
+                  <button
+                    type="submit"
+                    name="intent"
+                    value="bulk_feature"
+                    disabled={isSubmitting}
+                    className="btn btn-warning btn-sm"
+                  >
+                    ★ Feature ({selectedIds.length})
+                  </button>
+
+                  <button
+                    type="submit"
+                    name="intent"
+                    value="bulk_unfeature"
+                    disabled={isSubmitting}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    ☆ Unfeature
+                  </button>
+                </div>
               </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-                <input
-                  type="text"
-                  name="bulkRejectionReason"
-                  placeholder="Rejection reason..."
-                  style={{ fontSize: "0.8125rem", padding: "0.375rem 0.625rem", width: "180px" }}
-                />
-
-                <button
-                  type="submit"
-                  name="intent"
-                  value="bulk_approve"
-                  disabled={isSubmitting || selectedIds.length === 0}
-                  className="btn btn-success btn-sm"
-                >
-                  ✓ Approve ({selectedIds.length})
-                </button>
-
-                <button
-                  type="submit"
-                  name="intent"
-                  value="bulk_reject"
-                  disabled={isSubmitting || selectedIds.length === 0}
-                  className="btn btn-danger btn-sm"
-                >
-                  ✕ Reject ({selectedIds.length})
-                </button>
-
-                <button
-                  type="submit"
-                  name="intent"
-                  value="bulk_feature"
-                  disabled={isSubmitting || selectedIds.length === 0}
-                  className="btn btn-secondary btn-sm"
-                >
-                  ★ Feature ({selectedIds.length})
-                </button>
-
-                <button
-                  type="submit"
-                  name="intent"
-                  value="bulk_unfeature"
-                  disabled={isSubmitting || selectedIds.length === 0}
-                  className="btn btn-secondary btn-sm"
-                >
-                  ☆ Unfeature
-                </button>
-              </div>
-            </div>
+            )}
 
             <div className="table-wrapper">
               <table className="data-table">
@@ -379,14 +432,15 @@ export default function AdminAdsRoute() {
                     const isChecked = selectedIds.includes(ad.id);
 
                     return (
-                      <tr key={ad.id}>
-                        <td>
+                      <tr key={ad.id} className={isChecked ? "row-selected" : ""}>
+                        <td className="row-select-cell">
                           <input
                             type="checkbox"
                             name="adIds"
                             value={ad.id}
                             checked={isChecked}
                             onChange={() => toggleSelectId(ad.id)}
+                            className="row-select-checkbox"
                           />
                         </td>
                         <td>
@@ -417,7 +471,6 @@ export default function AdminAdsRoute() {
                             type="submit"
                             name="singleFeatureId"
                             value={ad.id}
-                            formAction="/admin/review"
                             className={`btn-feature-pill ${
                               ad.featuredAt ? "featured-active" : ""
                             }`}

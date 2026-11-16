@@ -206,10 +206,10 @@ export default function AdminReviewRoute() {
   };
 
   return (
-    <div className="admin-page-container">
+    <div className="admin-container">
       <AdminNav currentRole={user.role} />
 
-      <div className="admin-overview-header" style={{ margin: "2rem 0 1rem" }}>
+      <div className="admin-overview-header">
         <h1>Review Queue ({pendingAds.length})</h1>
         <p style={{ color: "var(--text-muted)" }}>
           Showing oldest submissions first. Review the media, brand attribution, and student info before approving.
@@ -229,81 +229,77 @@ export default function AdminReviewRoute() {
         </div>
       ) : (
         <Form method="post">
-          {/* Bulk Action Bar */}
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              padding: "0.875rem 1.25rem",
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border-subtle)",
-              borderRadius: "var(--radius-sm)",
-              marginBottom: "1.5rem",
-              flexWrap: "wrap",
-              gap: "1rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontWeight: 600 }}>
+          {/* Bulk Action Bar — Only visible when campaigns are selected */}
+          {selectedIds.length > 0 && (
+            <div className="bulk-action-bar active-selection-bar">
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer", fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.length === pendingAds.length && pendingAds.length > 0}
+                    onChange={toggleSelectAll}
+                  />
+                  Selected ({selectedIds.length}/{pendingAds.length})
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  style={{ background: "none", border: "none", color: "#aaaaaa", fontSize: "0.8125rem", textDecoration: "underline", cursor: "pointer", padding: 0 }}
+                >
+                  Clear selection
+                </button>
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
                 <input
-                  type="checkbox"
-                  checked={selectedIds.length === pendingAds.length && pendingAds.length > 0}
-                  onChange={toggleSelectAll}
+                  type="text"
+                  name="bulkRejectionReason"
+                  placeholder="Bulk rejection reason (optional)"
+                  style={{ fontSize: "0.8125rem", padding: "0.375rem 0.625rem", width: "220px" }}
                 />
-                Select All ({selectedIds.length}/{pendingAds.length})
-              </label>
+
+                <button
+                  type="submit"
+                  name="intent"
+                  value="bulk_approve"
+                  disabled={isSubmitting}
+                  className="btn btn-success btn-sm"
+                >
+                  ✓ Approve ({selectedIds.length})
+                </button>
+
+                <button
+                  type="submit"
+                  name="intent"
+                  value="bulk_reject"
+                  disabled={isSubmitting}
+                  className="btn btn-danger btn-sm"
+                >
+                  ✕ Reject ({selectedIds.length})
+                </button>
+
+                <button
+                  type="submit"
+                  name="intent"
+                  value="bulk_feature"
+                  disabled={isSubmitting}
+                  className="btn btn-warning btn-sm"
+                >
+                  ★ Feature ({selectedIds.length})
+                </button>
+
+                <button
+                  type="submit"
+                  name="intent"
+                  value="bulk_unfeature"
+                  disabled={isSubmitting}
+                  className="btn btn-secondary btn-sm"
+                >
+                  ☆ Unfeature
+                </button>
+              </div>
             </div>
-
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-              <input
-                type="text"
-                name="bulkRejectionReason"
-                placeholder="Bulk rejection reason (optional)"
-                style={{ fontSize: "0.8125rem", padding: "0.375rem 0.625rem", width: "220px" }}
-              />
-
-              <button
-                type="submit"
-                name="intent"
-                value="bulk_approve"
-                disabled={isSubmitting || selectedIds.length === 0}
-                className="btn btn-success btn-sm"
-              >
-                ✓ Approve ({selectedIds.length})
-              </button>
-
-              <button
-                type="submit"
-                name="intent"
-                value="bulk_reject"
-                disabled={isSubmitting || selectedIds.length === 0}
-                className="btn btn-danger btn-sm"
-              >
-                ✕ Reject ({selectedIds.length})
-              </button>
-
-              <button
-                type="submit"
-                name="intent"
-                value="bulk_feature"
-                disabled={isSubmitting || selectedIds.length === 0}
-                className="btn btn-secondary btn-sm"
-              >
-                ★ Feature ({selectedIds.length})
-              </button>
-
-              <button
-                type="submit"
-                name="intent"
-                value="bulk_unfeature"
-                disabled={isSubmitting || selectedIds.length === 0}
-                className="btn btn-secondary btn-sm"
-              >
-                ☆ Unfeature
-              </button>
-            </div>
-          </div>
+          )}
 
           {/* Pending Submissions Cards Grid */}
           <div className="admin-queue-grid">
@@ -312,14 +308,15 @@ export default function AdminReviewRoute() {
 
               return (
                 <div key={ad.id} className="admin-review-card" style={{ position: "relative" }}>
-                  {/* Card Selection Checkbox */}
+                  {/* Card Selection Checkbox — Appears on card hover or when checked */}
                   <div
+                    className={`admin-card-select-wrap ${isChecked ? "is-checked" : ""}`}
                     style={{
                       position: "absolute",
                       top: "0.75rem",
                       left: "0.75rem",
                       zIndex: 10,
-                      background: "rgba(0,0,0,0.75)",
+                      background: "rgba(0,0,0,0.85)",
                       borderRadius: "var(--radius-xs)",
                       padding: "0.25rem 0.5rem",
                     }}
@@ -331,6 +328,7 @@ export default function AdminReviewRoute() {
                         value={ad.id}
                         checked={isChecked}
                         onChange={() => toggleSelectId(ad.id)}
+                        className="row-select-checkbox"
                       />
                       Select
                     </label>

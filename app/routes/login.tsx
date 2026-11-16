@@ -21,7 +21,7 @@ export const meta: MetaFunction = () => {
 export async function loader({ request }: LoaderFunctionArgs) {
   const user = await getUser(request);
   const url = new URL(request.url);
-  const redirectTo = safeRedirect(url.searchParams.get("redirectTo"), "/dashboard");
+  const redirectTo = safeRedirect(url.searchParams.get("redirectTo"), "/");
 
   if (user) {
     return redirect(redirectTo);
@@ -53,7 +53,7 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
   const password = typeof rawPassword === "string" ? rawPassword : "";
-  const redirectTo = safeRedirect(rawRedirectTo, "/dashboard");
+  const redirectTo = safeRedirect(rawRedirectTo, "/");
 
   const fieldErrors: ActionData["fieldErrors"] = {};
 
@@ -81,9 +81,15 @@ export async function action({ request }: ActionFunctionArgs) {
     );
   }
 
-  // Find user by normalized email
+  // Find user by normalized email with lean projection
   const user = await prisma.user.findUnique({
     where: { email },
+    select: {
+      id: true,
+      passwordHash: true,
+      suspendedAt: true,
+      mustChangePassword: true,
+    },
   });
 
   // Verify password with timing safe check and generic error message
@@ -121,7 +127,7 @@ export async function action({ request }: ActionFunctionArgs) {
 export default function LoginRoute() {
   const actionData = useActionData<typeof action>();
   const [searchParams] = useSearchParams();
-  const redirectTo = searchParams.get("redirectTo") || "/dashboard";
+  const redirectTo = searchParams.get("redirectTo") || "/";
   const navigation = useNavigation();
   const isSubmitting = navigation.state === "submitting";
 

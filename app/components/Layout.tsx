@@ -1,6 +1,7 @@
-import { Form, Link, NavLink, useRouteLoaderData } from "@remix-run/react";
+import { Form, Link, NavLink, useLocation, useRouteLoaderData } from "@remix-run/react";
 import type { ReactNode } from "react";
 import type { loader as rootLoader } from "~/root";
+import { SearchBar } from "~/components/SearchBar";
 
 interface LayoutProps {
   children: ReactNode;
@@ -9,18 +10,27 @@ interface LayoutProps {
 export function Layout({ children }: LayoutProps) {
   const rootData = useRouteLoaderData<typeof rootLoader>("root");
   const user = rootData?.user;
+  const location = useLocation();
+  const isHomePage = location.pathname === "/";
 
   return (
     <div className="app-wrapper">
       <header className="site-header">
         <div className="site-header-inner">
-          <Link to="/" className="site-brand" aria-label="Brandit Home">
-            {/* Triangle logo matching screenshot */}
-            <svg className="brand-logo-icon" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-              <path d="M14 3L26 24H2L14 3Z" fill="white"/>
-            </svg>
-            <span>Brandit</span>
-          </Link>
+          <div className="site-header-brand-wrap">
+            <Link to="/" className="site-brand" aria-label="Brandit Home">
+              {/* Triangle logo matching screenshot */}
+              <svg className="brand-logo-icon" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                <path d="M14 3L26 24H2L14 3Z" fill="white"/>
+              </svg>
+              <span>Brandit</span>
+            </Link>
+
+            {/* Header search bar - shows on all non-home pages (or expands on desktop) */}
+            <div className={`site-header-search ${isHomePage ? "hidden-on-mobile" : ""}`}>
+              <SearchBar placeholder="Search campaigns, brands..." className="header-search-bar" />
+            </div>
+          </div>
 
           <nav className="site-nav" aria-label="Main Navigation">
             <NavLink
@@ -36,9 +46,27 @@ export function Layout({ children }: LayoutProps) {
             >
               Brands
             </NavLink>
+            <NavLink
+              to="/professional"
+              className={({ isActive }) => (isActive ? "active" : "")}
+            >
+              Professional
+            </NavLink>
+            <NavLink
+              to="/student"
+              className={({ isActive }) => (isActive ? "active" : "")}
+            >
+              Student
+            </NavLink>
 
             {user ? (
               <>
+                <NavLink
+                  to="/me/bookmarks"
+                  className={({ isActive }) => (isActive ? "active" : "")}
+                >
+                  Saved
+                </NavLink>
                 <NavLink
                   to="/submit"
                   className={({ isActive }) => (isActive ? "active" : "")}
@@ -54,7 +82,7 @@ export function Layout({ children }: LayoutProps) {
 
                 {(user.role === "ADMIN" || user.role === "EDITOR") && (
                   <NavLink
-                    to="/admin/review"
+                    to="/admin"
                     className={({ isActive }) =>
                       isActive ? "active nav-admin-link" : "nav-admin-link"
                     }

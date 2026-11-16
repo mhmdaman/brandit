@@ -289,7 +289,7 @@ export default function AdminNewAdRoute() {
   }, [urlInput]);
 
   return (
-    <div className="admin-page-container">
+    <div className="admin-container">
       <AdminNav currentRole={user.role} />
 
       <div className="form-container" style={{ maxWidth: "860px", margin: "2rem auto" }}>

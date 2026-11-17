@@ -71,7 +71,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const clientIp = getClientIp(request);
 
   // Check rate limit for this IP + email
-  if (checkLoginRateLimit(clientIp, email)) {
+  if (await checkLoginRateLimit(clientIp, email)) {
     return json<ActionData>(
       {
         formError: "Too many failed login attempts. Please wait 15 minutes before trying again.",
@@ -96,7 +96,7 @@ export async function action({ request }: ActionFunctionArgs) {
   const isValid = user ? await verifyPassword(password, user.passwordHash) : false;
 
   if (!user || !isValid) {
-    recordFailedLogin(clientIp, email);
+    await recordFailedLogin(clientIp, email);
     return json<ActionData>(
       {
         formError: "Invalid email or password.",
@@ -118,7 +118,7 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   // Clear failed attempt counter on successful login
-  clearLoginRateLimit(clientIp, email);
+  await clearLoginRateLimit(clientIp, email);
 
   const targetRedirect = user.mustChangePassword ? "/account/password" : redirectTo;
   return createUserSession(user.id, targetRedirect);

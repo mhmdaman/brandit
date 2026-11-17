@@ -3,14 +3,29 @@ import { json } from "@remix-run/node";
 import { Link, useLoaderData } from "@remix-run/react";
 import { prisma } from "~/db.server";
 
+const getSiteUrl = () =>
+  (typeof process !== "undefined" && process.env?.SITE_URL) ||
+  (typeof window !== "undefined" ? window.location.origin : "http://localhost:5173");
+
 export const meta: MetaFunction = () => {
+  const siteUrl = getSiteUrl();
+  const canonical = `${siteUrl}/brands`;
+  const description =
+    "Alphabetical directory of leading global brands and their iconic advertising campaigns.";
+  const title = "Brand Directory — Brandit";
   return [
-    { title: "Brand Directory — Brandit" },
-    {
-      name: "description",
-      content:
-        "Alphabetical directory of leading global brands and their iconic advertising campaigns.",
-    },
+    { title },
+    { name: "description", content: description },
+    { tagName: "link", rel: "canonical", href: canonical },
+    { property: "og:type", content: "website" },
+    { property: "og:url", content: canonical },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
+    { property: "og:image", content: `${siteUrl}/og-default.png` },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "twitter:title", content: title },
+    { name: "twitter:description", content: description },
+    { name: "twitter:image", content: `${siteUrl}/og-default.png` },
   ];
 };
 
@@ -32,14 +47,17 @@ export async function loader() {
     },
   });
 
-  return json({ brands });
+  return json(
+    { brands },
+    { headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" } }
+  );
 }
 
 export default function BrandsDirectory() {
   const { brands } = useLoaderData<typeof loader>();
 
   return (
-    <div>
+    <div className="directory-container">
       <nav className="breadcrumbs" aria-label="Breadcrumb">
         <Link to="/">Home</Link>
         <span className="breadcrumbs-sep">/</span>

@@ -1,29 +1,29 @@
-/**
- * Note: This simple in-memory rate limiter resets on server restart and is local to this
- * Node process. If scaled to multiple server instances or serverless clusters, rate limiting
- * should move to the database or a shared caching store (such as Redis or Memcached).
- */
+import { prisma } from "~/db.server";
 
 interface RateLimitConfig {
   max: number;
   windowMs: number;
 }
 
-const rateLimitStore = new Map<string, number[]>();
+// Track last cleanup timestamp (at most once per 10 minutes)
+let lastCleanup = Date.now();
+const CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 
-// Periodically clean up stale entries (every 10 minutes)
-if (typeof setInterval !== "undefined") {
-  setInterval(() => {
-    const now = Date.now();
-    for (const [key, timestamps] of rateLimitStore.entries()) {
-      const validTimestamps = timestamps.filter((time) => now - time < 3600_000); // 1 hour max window
-      if (validTimestamps.length === 0) {
-        rateLimitStore.delete(key);
-      } else {
-        rateLimitStore.set(key, validTimestamps);
-      }
-    }
-  }, 10 * 60 * 1000).unref?.();
+/**
+ * Cleans up expired rate limit rows at most once per 10 minutes.
+ */
+function triggerCleanupIfDue(): void {
+  const now = Date.now();
+  if (now - lastCleanup >= CLEANUP_INTERVAL_MS) {
+    lastCleanup = now;
+    prisma.rateLimit
+      .deleteMany({
+        where: { resetAt: { lt: new Date() } },
+      })
+      .catch((err) => {
+        console.error("[rateLimit] Cleanup error:", err);
+      });
+  }
 }
 
 /**
@@ -43,28 +43,45 @@ export function getClientIp(request: Request): string {
 }
 
 /**
- * Core limiter logic for a given key, limit, and window.
+ * Core limiter logic using PostgreSQL RateLimit model (one upsert per check).
  */
-function isRateLimited(key: string, config: RateLimitConfig, consume: boolean = true): boolean {
-  const now = Date.now();
-  const timestamps = rateLimitStore.get(key) || [];
+async function isRateLimited(
+  key: string,
+  config: RateLimitConfig
+): Promise<boolean> {
+  try {
+    triggerCleanupIfDue();
+    const now = new Date();
+    const resetAt = new Date(Date.now() + config.windowMs);
 
-  // Remove timestamps outside the sliding window
-  const activeTimestamps = timestamps.filter((time) => now - time < config.windowMs);
+    // One upsert per check: creates with count=1 on new key, increments count by 1 on existing key
+    const record = await prisma.rateLimit.upsert({
+      where: { key },
+      create: {
+        key,
+        count: 1,
+        resetAt,
+      },
+      update: {
+        count: { increment: 1 },
+      },
+    });
 
-  if (activeTimestamps.length >= config.max) {
-    rateLimitStore.set(key, activeTimestamps);
-    return true;
+    // If existing record had expired, reset window and start new counter
+    if (record.resetAt <= now) {
+      await prisma.rateLimit.update({
+        where: { key },
+        data: { count: 1, resetAt },
+      });
+      return false;
+    }
+
+    // Limit exceeded when count is greater than max allowed in window
+    return record.count > config.max;
+  } catch (err) {
+    console.error("[rateLimit] Database error in rate limiter:", err);
+    return false; // Fail open on database error to prevent locking out valid users
   }
-
-  if (consume) {
-    activeTimestamps.push(now);
-    rateLimitStore.set(key, activeTimestamps);
-  } else {
-    rateLimitStore.set(key, activeTimestamps);
-  }
-
-  return false;
 }
 
 /**
@@ -75,19 +92,63 @@ const LOGIN_CONFIG: RateLimitConfig = {
   windowMs: 15 * 60 * 1000, // 15 minutes
 };
 
-export function checkLoginRateLimit(ip: string, email: string): boolean {
-  const key = `login:${ip}:${email.toLowerCase().trim()}`;
-  return isRateLimited(key, LOGIN_CONFIG, false);
+/**
+ * Checks whether login is currently blocked for this IP+email without consuming an attempt.
+ */
+export async function checkLoginRateLimit(ip: string, email: string): Promise<boolean> {
+  try {
+    triggerCleanupIfDue();
+    const key = `login:${ip}:${email.toLowerCase().trim()}`;
+    const now = new Date();
+
+    const record = await prisma.rateLimit.findUnique({ where: { key } });
+    if (!record || record.resetAt <= now) {
+      return false;
+    }
+
+    return record.count >= LOGIN_CONFIG.max;
+  } catch (err) {
+    console.error("[rateLimit] checkLoginRateLimit error:", err);
+    return false;
+  }
 }
 
-export function recordFailedLogin(ip: string, email: string): void {
-  const key = `login:${ip}:${email.toLowerCase().trim()}`;
-  isRateLimited(key, LOGIN_CONFIG, true);
+/**
+ * Records a failed login attempt for this IP+email (one upsert).
+ */
+export async function recordFailedLogin(ip: string, email: string): Promise<void> {
+  try {
+    const key = `login:${ip}:${email.toLowerCase().trim()}`;
+    const now = new Date();
+    const resetAt = new Date(Date.now() + LOGIN_CONFIG.windowMs);
+
+    const record = await prisma.rateLimit.upsert({
+      where: { key },
+      create: { key, count: 1, resetAt },
+      update: { count: { increment: 1 } },
+    });
+
+    if (record.resetAt <= now) {
+      await prisma.rateLimit.update({
+        where: { key },
+        data: { count: 1, resetAt },
+      });
+    }
+  } catch (err) {
+    console.error("[rateLimit] recordFailedLogin error:", err);
+  }
 }
 
-export function clearLoginRateLimit(ip: string, email: string): void {
-  const key = `login:${ip}:${email.toLowerCase().trim()}`;
-  rateLimitStore.delete(key);
+/**
+ * Clears failed login counter on successful authentication.
+ */
+export async function clearLoginRateLimit(ip: string, email: string): Promise<void> {
+  try {
+    const key = `login:${ip}:${email.toLowerCase().trim()}`;
+    await prisma.rateLimit.deleteMany({ where: { key } });
+  } catch (err) {
+    console.error("[rateLimit] clearLoginRateLimit error:", err);
+  }
 }
 
 /**
@@ -98,9 +159,9 @@ const REGISTER_CONFIG: RateLimitConfig = {
   windowMs: 60 * 60 * 1000, // 1 hour
 };
 
-export function checkRegisterRateLimit(ip: string): boolean {
+export async function checkRegisterRateLimit(ip: string): Promise<boolean> {
   const key = `register:${ip}`;
-  return isRateLimited(key, REGISTER_CONFIG, true);
+  return isRateLimited(key, REGISTER_CONFIG);
 }
 
 /**
@@ -111,9 +172,9 @@ const SUBMIT_CONFIG: RateLimitConfig = {
   windowMs: 60 * 60 * 1000, // 1 hour
 };
 
-export function checkSubmitRateLimit(userId: string): boolean {
+export async function checkSubmitRateLimit(userId: string): Promise<boolean> {
   const key = `submit:${userId}`;
-  return isRateLimited(key, SUBMIT_CONFIG, true);
+  return isRateLimited(key, SUBMIT_CONFIG);
 }
 
 /**
@@ -124,9 +185,9 @@ const REPORT_CONFIG: RateLimitConfig = {
   windowMs: 60 * 60 * 1000, // 1 hour
 };
 
-export function checkReportRateLimit(ip: string): boolean {
+export async function checkReportRateLimit(ip: string): Promise<boolean> {
   const key = `report:${ip}`;
-  return isRateLimited(key, REPORT_CONFIG, true);
+  return isRateLimited(key, REPORT_CONFIG);
 }
 
 /**
@@ -137,9 +198,9 @@ const BOOKMARK_CONFIG: RateLimitConfig = {
   windowMs: 60 * 60 * 1000, // 1 hour
 };
 
-export function checkBookmarkRateLimit(userId: string): boolean {
+export async function checkBookmarkRateLimit(userId: string): Promise<boolean> {
   const key = `bookmark:${userId}`;
-  return isRateLimited(key, BOOKMARK_CONFIG, true);
+  return isRateLimited(key, BOOKMARK_CONFIG);
 }
 
 /**
@@ -150,9 +211,9 @@ const SUGGEST_CONFIG: RateLimitConfig = {
   windowMs: 60 * 1000, // 1 minute
 };
 
-export function checkSuggestRateLimit(ip: string): boolean {
+export async function checkSuggestRateLimit(ip: string): Promise<boolean> {
   const key = `suggest:${ip}`;
-  return isRateLimited(key, SUGGEST_CONFIG, true);
+  return isRateLimited(key, SUGGEST_CONFIG);
 }
 
 /**
@@ -169,4 +230,3 @@ export function createRateLimitResponse(
     },
   });
 }
-

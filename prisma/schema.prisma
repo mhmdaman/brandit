@@ -67,6 +67,10 @@ model Organization {
   // Relations
   ads   Ad[]   @relation("OrgAds")
   users User[]
+
+  // performance indexes
+  @@index([slug])
+  @@index([name])
 }
 
 model Brand {
@@ -83,6 +87,10 @@ model Brand {
   // Relations
   products Product[]
   ads      Ad[]
+
+  // performance indexes
+  @@index([slug])
+  @@index([name])
 }
 
 model Product {
@@ -133,6 +141,8 @@ model Ad {
   @@index([brandId])
   @@index([orgId])
   @@index([featuredAt])
+  @@index([status, featuredAt])
+  @@index([status, track, createdAt])
 }
 
 model Report {
@@ -192,4 +202,12 @@ model AuditLog {
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
+}
+
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }

@@ -4,18 +4,35 @@ import { Link, useLoaderData } from "@remix-run/react";
 import { prisma } from "~/db.server";
 import { AdCard } from "~/components/AdCard";
 
+const getSiteUrl = () =>
+  (typeof process !== "undefined" && process.env?.SITE_URL) ||
+  (typeof window !== "undefined" ? window.location.origin : "http://localhost:5173");
+
 export const meta: MetaFunction<typeof loader> = ({ data }) => {
   if (!data?.agency) {
     return [{ title: "Agency Not Found — Brandit" }];
   }
+  const agency = data.agency;
+  const siteUrl = getSiteUrl();
+  const canonical = `${siteUrl}/agencies/${agency.slug}`;
+  const rawDescription =
+    agency.bio ||
+    `Discover award-winning campaigns and commercial advertising created by ${agency.name}.`;
+  const description = rawDescription.slice(0, 155);
+  const title = `${agency.name} — Agency Campaigns | Brandit`;
   return [
-    { title: `${data.agency.name} — Agency Campaigns | Brandit` },
-    {
-      name: "description",
-      content:
-        data.agency.bio ||
-        `Discover award-winning campaigns and commercial advertising created by ${data.agency.name}.`,
-    },
+    { title },
+    { name: "description", content: description },
+    { tagName: "link", rel: "canonical", href: canonical },
+    { property: "og:type", content: "website" },
+    { property: "og:url", content: canonical },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
+    { property: "og:image", content: `${siteUrl}/og-default.png` },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "twitter:title", content: title },
+    { name: "twitter:description", content: description },
+    { name: "twitter:image", content: `${siteUrl}/og-default.png` },
   ];
 };
 
@@ -73,14 +90,17 @@ export async function loader({ params }: LoaderFunctionArgs) {
     },
   });
 
-  return json({ agency, ads });
+  return json(
+    { agency, ads },
+    { headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" } }
+  );
 }
 
 export default function AgencyDetail() {
   const { agency, ads } = useLoaderData<typeof loader>();
 
   return (
-    <div id={`agency-detail-${agency.slug}`}>
+    <div id={`agency-detail-${agency.slug}`} className="detail-page-container">
       <nav className="breadcrumbs" aria-label="Breadcrumb">
         <Link to="/">Home</Link>
         <span className="breadcrumbs-sep">/</span>

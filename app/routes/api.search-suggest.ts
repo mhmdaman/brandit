@@ -5,7 +5,7 @@ import { checkSuggestRateLimit, createRateLimitResponse, getClientIp } from "~/u
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const ip = getClientIp(request);
-  if (checkSuggestRateLimit(ip)) {
+  if (await checkSuggestRateLimit(ip)) {
     return createRateLimitResponse("Too many search requests. Please slow down.");
   }
 

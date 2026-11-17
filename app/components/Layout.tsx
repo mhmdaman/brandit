@@ -62,7 +62,7 @@ export function Layout({ children }: LayoutProps) {
             {user ? (
               <>
                 <NavLink
-                  to="/me/bookmarks"
+                  to="/saved"
                   className={({ isActive }) => (isActive ? "active" : "")}
                 >
                   Saved
@@ -125,6 +125,12 @@ export function Layout({ children }: LayoutProps) {
         <div className="site-footer-inner">
           <p>© {new Date().getFullYear()} Brandit. A curated ad campaign gallery.</p>
           <p>The Art of Advertising.</p>
+          <nav aria-label="Footer Navigation" style={{ marginTop: "0.75rem", display: "flex", gap: "1.25rem", flexWrap: "wrap", justifyContent: "center", fontSize: "0.85rem" }}>
+            <Link to="/about">About</Link>
+            <Link to="/terms">Terms</Link>
+            <Link to="/privacy">Privacy</Link>
+            <Link to="/takedown">Takedown</Link>
+          </nav>
         </div>
       </footer>
     </div>

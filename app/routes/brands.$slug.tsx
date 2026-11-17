@@ -5,17 +5,39 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "~/db.server";
 import { AdCard } from "~/components/AdCard";
 
-export const meta: MetaFunction<typeof loader> = ({ data }) => {
+const getSiteUrl = () =>
+  (typeof process !== "undefined" && process.env?.SITE_URL) ||
+  (typeof window !== "undefined" ? window.location.origin : "http://localhost:5173");
+
+export const meta: MetaFunction<typeof loader> = ({ data, location }) => {
   if (!data?.brand) {
     return [{ title: "Brand Not Found — Brandit" }];
   }
-  return [
-    { title: `${data.brand.name} Ads & Campaigns — Brandit` },
-    {
-      name: "description",
-      content: `Browse the advertising campaigns produced for ${data.brand.name} by top creative agencies.`,
-    },
+  const brand = data.brand;
+  const siteUrl = getSiteUrl();
+  const canonical = `${siteUrl}/brands/${brand.slug}`;
+  const description = `Browse the advertising campaigns produced for ${brand.name} by top creative agencies.`;
+  const title = `${brand.name} Ads & Campaigns — Brandit`;
+  const tags: any[] = [
+    { title },
+    { name: "description", content: description },
+    { tagName: "link", rel: "canonical", href: canonical },
+    { property: "og:type", content: "website" },
+    { property: "og:url", content: canonical },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
+    { property: "og:image", content: `${siteUrl}/og-default.png` },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "twitter:title", content: title },
+    { name: "twitter:description", content: description },
+    { name: "twitter:image", content: `${siteUrl}/og-default.png` },
   ];
+
+  if (location?.search && (location.search.includes("agency=") || location.search.includes("year=") || location.search.includes("page="))) {
+    tags.push({ name: "robots", content: "noindex, follow" });
+  }
+
+  return tags;
 };
 
 export async function loader({ params, request }: LoaderFunctionArgs) {
@@ -125,7 +147,7 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
     availableYears,
     selectedAgency: agencySlug || null,
     selectedYear: year && !isNaN(year) ? year : null,
-  });
+  }, { headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" } });
 }
 
 export default function BrandDetail() {
@@ -162,7 +184,7 @@ export default function BrandDetail() {
   const hasActiveFilters = Boolean(selectedAgency || selectedYear);
 
   return (
-    <div id={`brand-detail-${brand.slug}`}>
+    <div id={`brand-detail-${brand.slug}`} className="detail-page-container">
       <nav className="breadcrumbs" aria-label="Breadcrumb">
         <Link to="/">Home</Link>
         <span className="breadcrumbs-sep">/</span>

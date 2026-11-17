@@ -2,20 +2,39 @@ import type { LoaderFunctionArgs, MetaFunction } from "@remix-run/node";
 import { json } from "@remix-run/node";
 import { Form, Link, useLoaderData } from "@remix-run/react";
 import { prisma } from "~/db.server";
-import { Platform } from "@prisma/client";
 import { AdCard } from "~/components/AdCard";
 import { Pagination } from "~/components/Pagination";
 import { SearchBar } from "~/components/SearchBar";
 
-export const meta: MetaFunction = () => {
-  return [
+const getSiteUrl = () =>
+  (typeof process !== "undefined" && process.env?.SITE_URL) ||
+  (typeof window !== "undefined" ? window.location.origin : "http://localhost:5173");
+
+export const meta: MetaFunction = ({ location }) => {
+  const siteUrl = getSiteUrl();
+  const canonical = `${siteUrl}/`;
+  const description =
+    "Discover the creativity behind campaigns that captured the world's attention.";
+  const tags: any[] = [
     { title: "Brandit — The Art of Advertising" },
-    {
-      name: "description",
-      content:
-        "Discover the creativity behind campaigns that captured the world's attention.",
-    },
+    { name: "description", content: description },
+    { tagName: "link", rel: "canonical", href: canonical },
+    { property: "og:type", content: "website" },
+    { property: "og:url", content: canonical },
+    { property: "og:title", content: "Brandit — The Art of Advertising" },
+    { property: "og:description", content: description },
+    { property: "og:image", content: `${siteUrl}/og-default.png` },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "twitter:title", content: "Brandit — The Art of Advertising" },
+    { name: "twitter:description", content: description },
+    { name: "twitter:image", content: `${siteUrl}/og-default.png` },
   ];
+
+  if (location?.search && location.search.includes("page=")) {
+    tags.push({ name: "robots", content: "noindex, follow" });
+  }
+
+  return tags;
 };
 
 const PAGE_SIZE = 24;
@@ -34,7 +53,7 @@ const adCardSelect = {
 
 // Only ads that will render an image thumbnail (no blank placeholders)
 const hasImageOR = [
-  { platform: Platform.YOUTUBE, externalId: { not: null } },
+  { platform: "YOUTUBE" as const, externalId: { not: null } },
   { imageUrl: { not: null } },
 ];
 
@@ -64,7 +83,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   const totalPages = Math.ceil(totalApprovedAds / PAGE_SIZE);
 
-  return json({ highlightedAds, latestAds, currentPage: page, totalPages, totalApprovedAds });
+  return json(
+    { highlightedAds, latestAds, currentPage: page, totalPages, totalApprovedAds },
+    { headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" } }
+  );
 }
 
 export default function Index() {

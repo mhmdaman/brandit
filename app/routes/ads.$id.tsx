@@ -6,18 +6,37 @@ import { prisma } from "~/db.server";
 import { AdEmbed } from "~/components/AdEmbed";
 import { checkReportRateLimit, getClientIp } from "~/utils/rateLimit.server";
 
+const getSiteUrl = () =>
+  (typeof process !== "undefined" && process.env?.SITE_URL) ||
+  (typeof window !== "undefined" ? window.location.origin : "http://localhost:5173");
+
 export const meta: MetaFunction<typeof loader> = ({ data }) => {
   if (!data?.ad) {
     return [{ title: "Campaign Not Found — Brandit" }];
   }
+  const ad = data.ad;
+  const siteUrl = getSiteUrl();
+  const canonical = `${siteUrl}/ads/${ad.id}`;
+  const rawDescription =
+    ad.description ||
+    `Watch the campaign "${ad.title}" for ${ad.brand.name}${ad.org ? `, created by ${ad.org.name}` : ""}.`;
+  const description = rawDescription.slice(0, 155);
+  const ogImage = ad.imageUrl || `${siteUrl}/og-default.png`;
+  const title = `${ad.title} — ${ad.brand.name} | Brandit`;
+
   return [
-    { title: `${data.ad.title} — ${data.ad.brand.name} | Brandit` },
-    {
-      name: "description",
-      content:
-        data.ad.description ||
-        `Watch the campaign "${data.ad.title}" for ${data.ad.brand.name}${data.ad.org ? `, created by ${data.ad.org.name}` : ""}.`,
-    },
+    { title },
+    { name: "description", content: description },
+    { tagName: "link", rel: "canonical", href: canonical },
+    { property: "og:type", content: "video.other" },
+    { property: "og:url", content: canonical },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
+    { property: "og:image", content: ogImage },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "twitter:title", content: title },
+    { name: "twitter:description", content: description },
+    { name: "twitter:image", content: ogImage },
   ];
 };
 
@@ -87,7 +106,10 @@ export async function loader({ params }: LoaderFunctionArgs) {
     throw new Response("Not found", { status: 404 });
   }
 
-  return json({ ad });
+  return json(
+    { ad },
+    { headers: { "Cache-Control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" } }
+  );
 }
 
 interface ActionData {
@@ -106,7 +128,7 @@ export async function action({ request, params }: ActionFunctionArgs) {
   }
 
   const clientIp = getClientIp(request);
-  if (checkReportRateLimit(clientIp)) {
+  if (await checkReportRateLimit(clientIp)) {
     return json<ActionData>(
       {
         reportError: "You have submitted too many reports recently. Please wait before submitting another.",
@@ -146,6 +168,42 @@ export async function action({ request, params }: ActionFunctionArgs) {
   return json<ActionData>({ reportSuccess: true });
 }
 
+function buildJsonLd(ad: ReturnType<typeof useLoaderData<typeof loader>>["ad"]) {
+  const isVideo =
+    ad.platform === "YOUTUBE" || ad.platform === "VIMEO";
+
+  if (isVideo) {
+    return {
+      "@context": "https://schema.org",
+      "@type": "VideoObject",
+      name: ad.title,
+      description:
+        ad.description ||
+        `Campaign by ${ad.brand.name}${ad.org ? ` from ${ad.org.name}` : ""}.`,
+      thumbnailUrl: ad.imageUrl || undefined,
+      uploadDate: undefined,
+      embedUrl:
+        ad.platform === "YOUTUBE" && ad.externalId
+          ? `https://www.youtube.com/embed/${ad.externalId}`
+          : ad.platform === "VIMEO" && ad.externalId
+          ? `https://player.vimeo.com/video/${ad.externalId}`
+          : undefined,
+    };
+  }
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "CreativeWork",
+    name: ad.title,
+    description:
+      ad.description ||
+      `Campaign by ${ad.brand.name}${ad.org ? ` from ${ad.org.name}` : ""}.`,
+    image: ad.imageUrl || undefined,
+    creator: ad.org ? { "@type": "Organization", name: ad.org.name } : undefined,
+    about: { "@type": "Brand", name: ad.brand.name },
+  };
+}
+
 export default function AdDetail() {
   const { ad } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
@@ -154,8 +212,15 @@ export default function AdDetail() {
 
   const [showReportForm, setShowReportForm] = useState(false);
 
+  const jsonLd = buildJsonLd(ad);
+  const jsonLdString = JSON.stringify(jsonLd).replace(/</g, "\\u003c");
+
   return (
-    <div id={`ad-detail-${ad.id}`}>
+    <div id={`ad-detail-${ad.id}`} className="detail-page-container">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdString }}
+      />
       {/* Breadcrumbs */}
       <nav className="breadcrumbs" aria-label="Breadcrumb">
         <Link to="/">Home</Link>

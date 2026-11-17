@@ -42,7 +42,7 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   const clientIp = getClientIp(request);
-  if (checkRegisterRateLimit(clientIp)) {
+  if (await checkRegisterRateLimit(clientIp)) {
     return json<ActionData>(
       {
         formError: "Too many registration attempts from this network. Please try again in an hour.",

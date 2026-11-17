@@ -55,6 +55,8 @@ export function AdCard({ ad, isBookmarked = false, isLoggedIn = false }: AdCardP
             alt={ad.title}
             className="ad-card-thumb"
             loading="lazy"
+            width={480}
+            height={270}
             ref={(node) => {
               if (node && node.complete && hasValidImage === null) {
                 // If already loaded or cached, inspect dimensions immediately:

@@ -567,3 +567,112 @@ Follow this 8-point manual test checklist to verify all Admin v2 capabilities:
 3. In the admin navigation bar, verify links to **Users** (`/admin/users`) and **Organizations** (`/admin/orgs`) are hidden.
 4. Manually type `http://localhost:5173/admin/users` into the address bar: verify an HTTP 403 Forbidden response is returned.
 5. Manually type `http://localhost:5173/admin/orgs` into the address bar: verify an HTTP 403 Forbidden response is returned.
+
+---
+
+## Deploying
+
+This section covers the production build, database migration, and runtime deployment process.
+
+### 1. Build and Start Commands
+```bash
+# Install dependencies
+npm ci
+
+# Generate Prisma Client
+npx prisma generate
+
+# Build application for production (client + SSR bundle)
+npm run build
+
+# Start the production server
+NODE_ENV=production npm start
+```
+
+### 2. Required Production Environment Variables
+The application performs an automated startup validation in `app/env.server.ts` when `NODE_ENV=production`. If any variable is missing or invalid, the process will fail fast and refuse to start:
+
+| Variable | Description | Requirement |
+|---|---|---|
+| `DATABASE_URL` | PostgreSQL connection string (pooled) | Required |
+| `DIRECT_URL` | Direct PostgreSQL connection string for migrations | Required |
+| `SESSION_SECRET` | Cryptographically random secret string for session cookies | Min 32 characters |
+| `SITE_URL` | Public production URL without trailing slash (e.g. `https://brandit.example.com`) | Required |
+| `CONTACT_EMAIL` | Contact address for legal notices & DMCA / takedown requests | Recommended (defaults to `legal@example.com`) |
+| `PORT` | HTTP port the server listens on | Default: `5173` |
+
+### 3. Production Database Migrations
+> **IMPORTANT**: Never execute `prisma migrate dev` or `prisma migrate reset` in a production environment, as this will drop schemas and delete live data.
+
+To apply migrations safely on production:
+```bash
+npx prisma migrate deploy
+```
+
+### 4. Creating the First Administrator in Production
+Use the dedicated CLI script to create or promote the first administrator:
+```bash
+npx tsx scripts/create-admin.ts admin@yourdomain.com "YourSecurePassword123!"
+```
+Alternatively, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your production environment and execute:
+```bash
+npx prisma db seed
+```
+
+### 5. Health Check (`/healthz`)
+Brandit exposes a lightweight health check endpoint at `/healthz` that verifies PostgreSQL connectivity:
+```bash
+curl -i https://yourdomain.com/healthz
+```
+- **200 OK**: Database is responsive (`{"ok":true}`).
+- **503 Service Unavailable**: Database is down or unreachable (`{"ok":false,"error":"DB unavailable"}`).
+
+---
+
+## Pre-Launch Checklist
+
+Ensure all items are verified prior to production traffic:
+
+- [ ] **Domain & DNS**: Custom domain DNS points to production host with valid A/AAAA and CNAME records.
+- [ ] **HTTPS & SSL**: TLS certificate active; all HTTP traffic redirects to HTTPS.
+- [ ] **Environment Validation**: `DATABASE_URL`, `DIRECT_URL`, `SESSION_SECRET` (≥32 chars), and `SITE_URL` set in hosting environment.
+- [ ] **Production Migrations**: `npx prisma migrate deploy` executed successfully.
+- [ ] **Admin Credentials**: First `ADMIN` account created with a strong password; temporary seed passwords revoked or updated.
+- [ ] **Legal & Trust Pages**: Placeholder text reviewed and customized in `/terms`, `/privacy`, `/takedown`, and `/about`.
+- [ ] **Contact Email**: `CONTACT_EMAIL` configured for DMCA / takedown correspondence.
+- [ ] **Health Endpoint**: `/healthz` monitored and returning `200 OK`.
+- [ ] **Robots & Sitemap**: `/robots.txt` disallowing internal areas (`/admin`, `/api`, `/me`, etc.) and referencing `/sitemap.xml`.
+- [ ] **Security Headers**: Verify `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, and `X-Frame-Options: SAMEORIGIN` on responses.
+- [ ] **Rate Limiting**: Rate limiter verified against PostgreSQL `RateLimit` table, surviving server restarts.
+
+---
+
+## Phase 5 Manual Verification Checklist
+
+Follow this 8-point manual test checklist to verify Phase 5 launch readiness:
+
+1. **View source on an ad page**: Inspect `<head>` on `/ads/{id}`:
+   - `<title>` and `<meta name="description">` (truncated to ≤155 chars)
+   - Open Graph tags (`og:title`, `og:description`, `og:type`, `og:url`, `og:image`)
+   - Twitter card tags (`twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`)
+   - Canonical link (`<link rel="canonical" href="...">`)
+   - Structured data script (`<script type="application/ld+json">`) with `VideoObject` (or `CreativeWork`) and safely escaped `<`.
+2. **Sitemap & Robots**:
+   - `/sitemap.xml` lists only `APPROVED` ads, brands, agencies, and static public pages (cached for 1 hour).
+   - `/robots.txt` blocks `/admin`, `/api`, `/me`, `/dashboard`, `/login`, `/register` and references sitemap.
+3. **Error Boundaries**:
+   - Visit a nonexistent route (e.g. `/nonexistent-url`): friendly 404 page renders with search input and "Return Home" link.
+   - Force a server error: friendly 500 error page renders; verify zero stack traces or internal errors leak in production mode.
+4. **Environment Startup Guard**:
+   - Remove or shorten `SESSION_SECRET` and run with `NODE_ENV=production`: verify the app fails fast at startup with a descriptive error.
+5. **Database Rate Limiting**:
+   - Attempt 6 failed logins for the same email/IP: verify the 6th attempt is blocked with a 429 response.
+   - Restart the server process and attempt again: verify the rate limit persists (stored in the `RateLimit` table).
+6. **Health Monitoring**:
+   - Query `/healthz`: verify HTTP 200 `{ "ok": true }`.
+7. **Response & Security Headers**:
+   - Inspect network headers on public pages: verify `Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=600`.
+   - Inspect headers on authenticated/user routes: verify `Cache-Control: private, no-store`.
+   - Inspect security headers: verify `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, and `X-Frame-Options: SAMEORIGIN`.
+8. **Audit & Performance**:
+   - Audit home and ad pages: thumbnails load lazily (`loading="lazy"`) with explicit `width` and `height`, and video embeds remain click-to-load facades.

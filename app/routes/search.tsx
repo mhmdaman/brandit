@@ -12,14 +12,27 @@ import {
   searchAds,
 } from "~/utils/search.server";
 
+const getSiteUrl = () =>
+  (typeof process !== "undefined" && process.env?.SITE_URL) ||
+  (typeof window !== "undefined" ? window.location.origin : "http://localhost:5173");
+
 export const meta: MetaFunction = () => {
+  // /search is always noindex,follow (search results with dynamic params)
+  const siteUrl = getSiteUrl();
+  const canonical = `${siteUrl}/search`;
+  const description =
+    "Search and filter advertising campaigns by brand, agency, medium, and track.";
+  const title = "Search Campaigns — Brandit";
   return [
-    { title: "Search Campaigns — Brandit" },
+    { title },
     { name: "robots", content: "noindex, follow" },
-    {
-      name: "description",
-      content: "Search and filter advertising campaigns by brand, agency, medium, and track.",
-    },
+    { name: "description", content: description },
+    { tagName: "link", rel: "canonical", href: canonical },
+    { property: "og:type", content: "website" },
+    { property: "og:url", content: canonical },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
+    { property: "og:image", content: `${siteUrl}/og-default.png` },
   ];
 };
 
@@ -49,7 +62,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     chips,
     bookmarkedIds,
     isLoggedIn: Boolean(user),
-  });
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export default function SearchPage() {

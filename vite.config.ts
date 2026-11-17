@@ -9,6 +9,9 @@ declare module "@remix-run/node" {
 }
 
 export default defineConfig({
+  define: {
+    "process.env.SITE_URL": JSON.stringify(process.env.SITE_URL || ""),
+  },
   plugins: [
     remix({
       future: {
@@ -16,7 +19,7 @@ export default defineConfig({
         v3_relativeSplatPath: true,
         v3_throwAbortReason: true,
         v3_singleFetch: true,
-        v3_lazyRouteDiscovery: true,
+        v3_lazyRouteDiscovery: false,
       },
     }),
     tsconfigPaths(),

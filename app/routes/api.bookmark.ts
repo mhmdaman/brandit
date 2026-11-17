@@ -17,7 +17,7 @@ export async function action({ request }: ActionFunctionArgs) {
     );
   }
 
-  if (checkBookmarkRateLimit(user.id)) {
+  if (await checkBookmarkRateLimit(user.id)) {
     return createRateLimitResponse("Too many bookmark actions. Please try again later.");
   }
 

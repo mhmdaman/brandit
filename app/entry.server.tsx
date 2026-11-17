@@ -11,8 +11,10 @@ import { createReadableStreamFromReadable } from "@remix-run/node";
 import { RemixServer } from "@remix-run/react";
 import { isbot } from "isbot";
 import { renderToPipeableStream } from "react-dom/server";
+import "~/env.server";
 
 const ABORT_DELAY = 5_000;
+const MAX_BODY_SIZE_BYTES = 100 * 1024; // 100 KB limit
 
 /**
  * Applies security headers to all responses.
@@ -20,11 +22,11 @@ const ABORT_DELAY = 5_000;
 function applySecurityHeaders(headers: Headers) {
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("X-Frame-Options", "SAMEORIGIN");
 
   // Content-Security-Policy:
   // - frame-src: youtube-nocookie.com, tiktok.com, instagram.com, facebook.com, player.vimeo.com
   // - img-src: allow https: (thumbnails are hotlinked from many hosts)
-  // NOTE: These third-party embed origins must be re-checked if an embed stops loading.
   headers.set(
     "Content-Security-Policy",
     "frame-src 'self' https://www.youtube-nocookie.com https://www.tiktok.com https://www.instagram.com https://www.facebook.com https://player.vimeo.com; img-src 'self' data: https:;"
@@ -36,11 +38,21 @@ export default function handleRequest(
   responseStatusCode: number,
   responseHeaders: Headers,
   remixContext: EntryContext,
-  // This is ignored so we can keep it in the template for visibility.  Feel
-  // free to delete this parameter in your app if you're not using it!
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   loadContext: AppLoadContext
 ) {
+  // Enforce request body size limit (reject POST/PUT/PATCH over 100 KB)
+  const contentLength = request.headers.get("content-length");
+  if (contentLength && parseInt(contentLength, 10) > MAX_BODY_SIZE_BYTES) {
+    const errorHeaders = new Headers({
+      "Content-Type": "text/plain; charset=utf-8",
+    });
+    applySecurityHeaders(errorHeaders);
+    return new Response("Payload Too Large: maximum allowed body size is 100 KB.", {
+      status: 413,
+      headers: errorHeaders,
+    });
+  }
+
   return isbot(request.headers.get("user-agent") || "")
     ? handleBotRequest(
         request,

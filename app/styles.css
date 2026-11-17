@@ -2426,7 +2426,9 @@ textarea:focus {
 /* ── Global Page Containers with Unified Aesthetic Spacing ── */
 .search-page-container,
 .track-feed-container,
-.bookmarks-page-container {
+.bookmarks-page-container,
+.directory-container,
+.detail-page-container {
   max-width: var(--container-max-width);
   width: 100%;
   margin: 2rem auto 5rem;

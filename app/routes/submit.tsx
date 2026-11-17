@@ -82,7 +82,7 @@ export async function action({ request }: ActionFunctionArgs) {
   }
 
   // Rate limit: max 10 submissions per hour per user
-  if (checkSubmitRateLimit(user.id)) {
+  if (await checkSubmitRateLimit(user.id)) {
     return json<ActionData>(
       {
         formError: "You have reached the submission limit of 10 ads per hour. Please try again later.",
@@ -540,6 +540,10 @@ export default function SubmitRoute() {
             {isSubmitting ? "Submitting Campaign..." : "Submit Campaign for Review"}
           </button>
         </Form>
+
+        <p style={{ marginTop: "1rem", fontSize: "0.825rem", color: "var(--color-text-secondary, #94a3b8)", textAlign: "center" }}>
+          By submitting, you confirm you have the right to share this link. The content remains hosted on the original platform.
+        </p>
       </div>
     </div>
   );

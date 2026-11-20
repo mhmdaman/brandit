@@ -82,7 +82,7 @@ export function AdEmbed({
   // Determine poster URL for click-to-load facade
   let posterUrl: string | null = imageUrl || null;
   if (!posterUrl && platform === "YOUTUBE") {
-    posterUrl = `https://i.ytimg.com/vi/${externalId}/hqdefault.jpg`;
+    posterUrl = `https://i.ytimg.com/vi/${externalId}/maxresdefault.jpg`;
   }
 
   // Determine iframe source URL based on exact patterns specified
@@ -129,10 +129,21 @@ export function AdEmbed({
             <button
               type="button"
               className="embed-facade"
-              style={posterUrl ? { backgroundImage: `url(${posterUrl})` } : undefined}
               onClick={() => setIsPlaying(true)}
               aria-label={`Play content: ${title}`}
             >
+              {posterUrl && (
+                <img
+                  src={posterUrl}
+                  alt={title}
+                  className="facade-poster-img"
+                  onError={(e) => {
+                    if (platform === "YOUTUBE" && !e.currentTarget.src.includes("hqdefault.jpg")) {
+                      e.currentTarget.src = `https://i.ytimg.com/vi/${externalId}/hqdefault.jpg`;
+                    }
+                  }}
+                />
+              )}
               <div className="facade-play-btn" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="currentColor">
                   <path d="M8 5v14l11-7z" />

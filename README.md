@@ -42,28 +42,9 @@ cd brandit
 npm install
 ```
 
-### 2. Environment Configuration
 
-Create a `.env` file in the project root:
 
-```env
-# PostgreSQL connection strings
-DATABASE_URL="postgresql://postgres:[PASSWORD]@[HOST]:6543/postgres?pgbouncer=true"
-DIRECT_URL="postgresql://postgres:[PASSWORD]@[HOST]:5432/postgres"
-
-# Session Security (minimum 32 characters)
-SESSION_SECRET="your-cryptographically-secure-random-secret"
-
-# Site Configuration
-SITE_URL="http://localhost:5173"
-CONTACT_EMAIL="contact@yourdomain.com"
-
-# Admin Provisioning (used by seed script)
-ADMIN_EMAIL="admin@brandit.test"
-ADMIN_PASSWORD="your-secure-admin-password"
-```
-
-### 3. Database Setup
+### 2. Database Setup
 
 ```bash
 # Apply schema and search indexes
@@ -73,7 +54,7 @@ npm run db:migrate
 npm run db:seed
 ```
 
-### 4. Run Development Server
+### 3. Run Development Server
 
 ```bash
 npm run dev

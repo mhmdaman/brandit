@@ -115,6 +115,29 @@ export async function action({ request }: ActionFunctionArgs) {
   return createUserSession(user.id, "/onboarding");
 }
 
+function GoogleIcon() {
+  return (
+    <svg className="btn-google-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3h3.88c2.27-2.09 3.66-5.17 3.66-9.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.1C3.28 21.43 7.34 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.32c-.25-.72-.38-1.49-.38-2.32s.13-1.6.38-2.32V6.58H1.25C.45 8.17 0 9.99 0 12s.45 3.83 1.25 5.42l4.03-3.1z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.28 2.57 1.25 6.58l4.03 3.1c.95-2.83 3.6-4.93 6.72-4.93z"
+      />
+    </svg>
+  );
+}
+
 export default function RegisterRoute() {
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
@@ -130,10 +153,19 @@ export default function RegisterRoute() {
         </div>
 
         {actionData?.formError && (
-          <div className="alert-banner alert-error" role="alert">
+          <div className="alert-banner alert-error" role="alert" style={{ marginBottom: "1.25rem" }}>
             {actionData.formError}
           </div>
         )}
+
+        <a href="/auth/google" className="btn-google" aria-label="Continue with Google">
+          <GoogleIcon />
+          <span>Continue with Google</span>
+        </a>
+
+        <div className="auth-divider">
+          <span>or register with email</span>
+        </div>
 
         <Form method="post" className="form-vertical" noValidate>
           <div className="form-group">

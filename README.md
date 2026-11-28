@@ -34,15 +34,19 @@ A curated advertising campaign gallery showcasing creative work across global br
 - npm
 - PostgreSQL database instance (or Supabase)
 
-### 1. Installation
+### 1. Installation & Environment
 
 ```bash
 git clone <repository-url>
 cd brandit
 npm install
+cp .env.example .env
 ```
 
-
+Configure the following variables in `.env`:
+- `DATABASE_URL` / `DIRECT_URL`: PostgreSQL connection string.
+- `SESSION_SECRET`: Random 32+ character string for secure cookie signing.
+- `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET`: OAuth 2.0 credentials from Google Cloud Console (redirect URI: `http://localhost:5173/auth/google/callback`).
 
 ### 2. Database Setup
 

@@ -14,8 +14,14 @@ export const meta: MetaFunction = () => {
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const user = await requireUser(request);
+  const dbUser = await prisma.user.findUnique({
+    where: { id: user.id },
+    select: { passwordHash: true },
+  });
+
   return json({
     mustChangePassword: user.mustChangePassword,
+    hasPassword: Boolean(dbUser?.passwordHash),
     email: user.email,
   });
 }
@@ -43,13 +49,14 @@ export async function action({ request }: ActionFunctionArgs) {
 
   const fieldErrors: ActionData["fieldErrors"] = {};
 
-  // If user was not forced to change password, current password is required
-  if (!user.mustChangePassword) {
+  const dbUser = await prisma.user.findUnique({ where: { id: user.id }, select: { passwordHash: true } });
+
+  // If user has a password set and was not forced to change password, current password is required
+  if (!user.mustChangePassword && dbUser?.passwordHash) {
     if (!currentPassword) {
       fieldErrors.currentPassword = "Current password is required.";
     } else {
-      const dbUser = await prisma.user.findUnique({ where: { id: user.id } });
-      const isValid = dbUser ? await verifyPassword(currentPassword, dbUser.passwordHash) : false;
+      const isValid = await verifyPassword(currentPassword, dbUser.passwordHash);
       if (!isValid) {
         fieldErrors.currentPassword = "Incorrect current password.";
       }
@@ -89,21 +96,29 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function AccountPasswordRoute() {
-  const { mustChangePassword, email } = useLoaderData<typeof loader>();
+  const { mustChangePassword, hasPassword, email } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
   const isSubmitting = navigation.state === "submitting";
+
+  const title = mustChangePassword
+    ? "Set New Password"
+    : hasPassword
+    ? "Change Password"
+    : "Set Password";
 
   return (
     <div className="auth-container">
       <div className="auth-card">
         <div className="auth-header">
           <span className="brand-dot" style={{ margin: "0 auto 0.75rem" }} />
-          <h1>{mustChangePassword ? "Set New Password" : "Change Password"}</h1>
+          <h1>{title}</h1>
           <p>
             {mustChangePassword
               ? "Your administrator has assigned a temporary password. Please set a new password to continue."
-              : `Update your password for ${email}.`}
+              : hasPassword
+              ? `Update your password for ${email}.`
+              : `Create a password for ${email} to allow signing in with both Google and email.`}
           </p>
         </div>
 
@@ -120,7 +135,7 @@ export default function AccountPasswordRoute() {
         )}
 
         <Form method="post" noValidate>
-          {!mustChangePassword && (
+          {!mustChangePassword && hasPassword && (
             <div className="form-group">
               <label htmlFor="currentPassword">
                 Current Password <span className="req-star">*</span>

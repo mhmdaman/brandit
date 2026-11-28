@@ -38,11 +38,6 @@ export function AdCard({ ad, isBookmarked = false, isLoggedIn = false }: AdCardP
     thumbnailUrl = `https://i.ytimg.com/vi/${ad.externalId}/hqdefault.jpg`;
   }
 
-  // If no thumbnail URL provided at all, or verified to be missing / dot-dot-dot placeholder, remove the ad
-  if (!thumbnailUrl || hasValidImage === false) {
-    return null;
-  }
-
   return (
     <article
       className="ad-card"
@@ -50,44 +45,51 @@ export function AdCard({ ad, isBookmarked = false, isLoggedIn = false }: AdCardP
     >
       <div className="ad-card-thumb-wrap">
         <Link to={`/ads/${ad.id}`} className="ad-card-thumb-link" tabIndex={-1} aria-hidden="true">
-          <img
-            src={thumbnailUrl}
-            alt={ad.title}
-            className="ad-card-thumb"
-            loading="lazy"
-            width={480}
-            height={270}
-            ref={(node) => {
-              if (node && node.complete && hasValidImage === null) {
-                // If already loaded or cached, inspect dimensions immediately:
-                // YouTube returns a 120x90 image (grey TV screen with '...') for invalid/dead IDs
-                if (node.naturalWidth <= 120 || node.naturalHeight <= 90) {
+          {thumbnailUrl && hasValidImage !== false ? (
+            <img
+              src={thumbnailUrl}
+              alt={ad.title}
+              className="ad-card-thumb"
+              loading="lazy"
+              width={480}
+              height={270}
+              ref={(node) => {
+                if (node && node.complete && hasValidImage === null) {
+                  // If already loaded or cached, inspect dimensions immediately:
+                  // YouTube returns a 120x90 image (grey TV screen with '...') for invalid/dead IDs
+                  if (node.naturalWidth <= 120 || node.naturalHeight <= 90) {
+                    setHasValidImage(false);
+                  } else {
+                    setHasValidImage(true);
+                  }
+                }
+              }}
+              onLoad={(e) => {
+                // YouTube serves a 120x90 placeholder image with 3 dots when thumbnail is unavailable
+                if (e.currentTarget.naturalWidth <= 120 || e.currentTarget.naturalHeight <= 90) {
                   setHasValidImage(false);
                 } else {
                   setHasValidImage(true);
                 }
-              }
-            }}
-            onLoad={(e) => {
-              // YouTube serves a 120x90 placeholder image with 3 dots when thumbnail is unavailable
-              if (e.currentTarget.naturalWidth <= 120 || e.currentTarget.naturalHeight <= 90) {
-                setHasValidImage(false);
-              } else {
-                setHasValidImage(true);
-              }
-            }}
-            onError={() => setHasValidImage(false)}
-          />
+              }}
+              onError={() => setHasValidImage(false)}
+            />
+          ) : (
+            <div className={`ad-card-thumb-fallback platform-${(ad.platform || "other").toLowerCase()}`}>
+              <div className="thumb-fallback-center">
+                <div className="thumb-fallback-play">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </div>
+                <span className="thumb-fallback-platform-name">{ad.platform}</span>
+              </div>
+            </div>
+          )}
 
           {ad.featuredAt && (
             <span className="badge-featured" title="Featured Campaign">
               ★ Featured
-            </span>
-          )}
-
-          {ad.track === "STUDENT" && (
-            <span className="badge-student" title={ad.school ? `Student work: ${ad.school}` : "Student Work"}>
-              Student
             </span>
           )}
 
@@ -122,11 +124,6 @@ export function AdCard({ ad, isBookmarked = false, isLoggedIn = false }: AdCardP
           ) : (
             <div className="ad-card-agency" style={{ color: "var(--text-muted)" }}>
               <span>Agency: not credited</span>
-            </div>
-          )}
-          {ad.track === "STUDENT" && ad.school && (
-            <div className="ad-card-school" title={ad.course ? `${ad.school} - ${ad.course}` : ad.school}>
-              <span>🎓 {ad.school}</span>
             </div>
           )}
         </div>

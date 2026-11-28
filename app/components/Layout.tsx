@@ -52,12 +52,6 @@ export function Layout({ children }: LayoutProps) {
             >
               Professional
             </NavLink>
-            <NavLink
-              to="/student"
-              className={({ isActive }) => (isActive ? "active" : "")}
-            >
-              Student
-            </NavLink>
 
             {user ? (
               <>

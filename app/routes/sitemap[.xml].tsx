@@ -32,7 +32,6 @@ export async function loader({ request }: LoaderFunctionArgs) {
   urls.push({ loc: `${siteUrl}/`, priority: "1.0" });
   urls.push({ loc: `${siteUrl}/brands`, priority: "0.8" });
   urls.push({ loc: `${siteUrl}/search`, priority: "0.6" });
-  urls.push({ loc: `${siteUrl}/student`, priority: "0.7" });
   urls.push({ loc: `${siteUrl}/professional`, priority: "0.7" });
 
   // Brand pages

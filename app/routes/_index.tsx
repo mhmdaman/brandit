@@ -51,18 +51,12 @@ const adCardSelect = {
   org: { select: { name: true, slug: true } },
 } as const;
 
-// Only ads that will render an image thumbnail (no blank placeholders)
-const hasImageOR = [
-  { platform: "YOUTUBE" as const, externalId: { not: null } },
-  { imageUrl: { not: null } },
-];
-
 export async function loader({ request }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const pageParam = url.searchParams.get("page");
   const page = Math.max(1, parseInt(pageParam || "1", 10) || 1);
 
-  const baseWhere = { status: "APPROVED" as const, OR: hasImageOR };
+  const baseWhere = { status: "APPROVED" as const };
 
   const [highlightedAds, totalApprovedAds, latestAds] = await Promise.all([
     prisma.ad.findMany({

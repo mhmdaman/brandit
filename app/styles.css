@@ -613,6 +613,86 @@ button, input, select, textarea {
   text-transform: uppercase;
 }
 
+/* Fallback Card for ads without an image thumbnail across all platforms */
+.ad-card-thumb-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  background-color: #121212;
+  transition: transform 0.35s ease;
+}
+
+.ad-card:hover .ad-card-thumb-fallback {
+  transform: scale(1.03);
+}
+
+.ad-card-thumb-fallback.platform-youtube {
+  background: radial-gradient(circle at center, #261010 0%, #0d0d0d 100%);
+}
+
+.ad-card-thumb-fallback.platform-instagram {
+  background: radial-gradient(circle at center, #2e0925 0%, #170724 50%, #0d0d0d 100%);
+}
+
+.ad-card-thumb-fallback.platform-tiktok {
+  background: radial-gradient(circle at center, #062229 0%, #1f071a 55%, #0a0a0a 100%);
+}
+
+.ad-card-thumb-fallback.platform-facebook {
+  background: radial-gradient(circle at center, #0c203d 0%, #080f1a 100%);
+}
+
+.ad-card-thumb-fallback.platform-vimeo {
+  background: radial-gradient(circle at center, #092433 0%, #061219 100%);
+}
+
+.ad-card-thumb-fallback.platform-other {
+  background: radial-gradient(circle at center, #1e1e1e 0%, #0c0c0c 100%);
+}
+
+.thumb-fallback-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  z-index: 1;
+}
+
+.thumb-fallback-play {
+  width: 44px;
+  height: 44px;
+  background-color: rgba(255, 255, 255, 0.92);
+  color: #111111;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  transition: transform var(--transition-fast), background-color var(--transition-fast);
+}
+
+.thumb-fallback-play svg {
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+}
+
+.ad-card:hover .thumb-fallback-play {
+  transform: scale(1.1);
+  background-color: #ffffff;
+}
+
+.thumb-fallback-platform-name {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: #888888;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 /* Featured badge — dark pill, top-left, with star */
 .badge-featured {
   position: absolute;
